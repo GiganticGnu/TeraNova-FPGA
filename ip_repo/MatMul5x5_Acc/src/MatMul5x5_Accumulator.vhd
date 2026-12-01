@@ -101,6 +101,33 @@ architecture rtl of MatMul5x5_Accumulator is
   signal acc23 : std_logic_vector(127 downto 0);
   signal acc24 : std_logic_vector(127 downto 0);
 
+  -- Output holding registers to decouple accumulator internal reset from RAM_INTERFACE read window
+  signal hold_C0  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C1  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C2  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C3  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C4  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C5  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C6  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C7  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C8  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C9  : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C10 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C11 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C12 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C13 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C14 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C15 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C16 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C17 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C18 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C19 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C20 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C21 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C22 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C23 : std_logic_vector(63 downto 0) := (others => '0');
+  signal hold_C24 : std_logic_vector(63 downto 0) := (others => '0');
+
   -- Matrix counter: counts inputs from 0 to NUM_ACCUMULATIONS-1
   signal matrix_count : unsigned(31 downto 0);
 
@@ -141,6 +168,16 @@ begin
       acc18 <= (others => '0'); acc19 <= (others => '0'); acc20 <= (others => '0');
       acc21 <= (others => '0'); acc22 <= (others => '0'); acc23 <= (others => '0');
       acc24 <= (others => '0');
+      
+      hold_C0  <= (others => '0'); hold_C1  <= (others => '0'); hold_C2  <= (others => '0');
+      hold_C3  <= (others => '0'); hold_C4  <= (others => '0'); hold_C5  <= (others => '0');
+      hold_C6  <= (others => '0'); hold_C7  <= (others => '0'); hold_C8  <= (others => '0');
+      hold_C9  <= (others => '0'); hold_C10 <= (others => '0'); hold_C11 <= (others => '0');
+      hold_C12 <= (others => '0'); hold_C13 <= (others => '0'); hold_C14 <= (others => '0');
+      hold_C15 <= (others => '0'); hold_C16 <= (others => '0'); hold_C17 <= (others => '0');
+      hold_C18 <= (others => '0'); hold_C19 <= (others => '0'); hold_C20 <= (others => '0');
+      hold_C21 <= (others => '0'); hold_C22 <= (others => '0'); hold_C23 <= (others => '0');
+      hold_C24 <= (others => '0');
       
     elsif rising_edge(clk) then
       
@@ -184,6 +221,31 @@ begin
               state   <= OUTPUT_VALID;
               ready   <= '0';
               C_valid <= '1';
+              hold_C0  <= add_to_acc(acc0,  A0)(63 downto 0);
+              hold_C1  <= add_to_acc(acc1,  A1)(63 downto 0);
+              hold_C2  <= add_to_acc(acc2,  A2)(63 downto 0);
+              hold_C3  <= add_to_acc(acc3,  A3)(63 downto 0);
+              hold_C4  <= add_to_acc(acc4,  A4)(63 downto 0);
+              hold_C5  <= add_to_acc(acc5,  A5)(63 downto 0);
+              hold_C6  <= add_to_acc(acc6,  A6)(63 downto 0);
+              hold_C7  <= add_to_acc(acc7,  A7)(63 downto 0);
+              hold_C8  <= add_to_acc(acc8,  A8)(63 downto 0);
+              hold_C9  <= add_to_acc(acc9,  A9)(63 downto 0);
+              hold_C10 <= add_to_acc(acc10, A10)(63 downto 0);
+              hold_C11 <= add_to_acc(acc11, A11)(63 downto 0);
+              hold_C12 <= add_to_acc(acc12, A12)(63 downto 0);
+              hold_C13 <= add_to_acc(acc13, A13)(63 downto 0);
+              hold_C14 <= add_to_acc(acc14, A14)(63 downto 0);
+              hold_C15 <= add_to_acc(acc15, A15)(63 downto 0);
+              hold_C16 <= add_to_acc(acc16, A16)(63 downto 0);
+              hold_C17 <= add_to_acc(acc17, A17)(63 downto 0);
+              hold_C18 <= add_to_acc(acc18, A18)(63 downto 0);
+              hold_C19 <= add_to_acc(acc19, A19)(63 downto 0);
+              hold_C20 <= add_to_acc(acc20, A20)(63 downto 0);
+              hold_C21 <= add_to_acc(acc21, A21)(63 downto 0);
+              hold_C22 <= add_to_acc(acc22, A22)(63 downto 0);
+              hold_C23 <= add_to_acc(acc23, A23)(63 downto 0);
+              hold_C24 <= add_to_acc(acc24, A24)(63 downto 0);
             else
               -- More matrices to accumulate
               matrix_count <= matrix_count + 1;
@@ -231,6 +293,31 @@ begin
               state   <= OUTPUT_VALID;
               ready   <= '0';
               C_valid <= '1';
+              hold_C0  <= add_to_acc(acc0,  A0)(63 downto 0);
+              hold_C1  <= add_to_acc(acc1,  A1)(63 downto 0);
+              hold_C2  <= add_to_acc(acc2,  A2)(63 downto 0);
+              hold_C3  <= add_to_acc(acc3,  A3)(63 downto 0);
+              hold_C4  <= add_to_acc(acc4,  A4)(63 downto 0);
+              hold_C5  <= add_to_acc(acc5,  A5)(63 downto 0);
+              hold_C6  <= add_to_acc(acc6,  A6)(63 downto 0);
+              hold_C7  <= add_to_acc(acc7,  A7)(63 downto 0);
+              hold_C8  <= add_to_acc(acc8,  A8)(63 downto 0);
+              hold_C9  <= add_to_acc(acc9,  A9)(63 downto 0);
+              hold_C10 <= add_to_acc(acc10, A10)(63 downto 0);
+              hold_C11 <= add_to_acc(acc11, A11)(63 downto 0);
+              hold_C12 <= add_to_acc(acc12, A12)(63 downto 0);
+              hold_C13 <= add_to_acc(acc13, A13)(63 downto 0);
+              hold_C14 <= add_to_acc(acc14, A14)(63 downto 0);
+              hold_C15 <= add_to_acc(acc15, A15)(63 downto 0);
+              hold_C16 <= add_to_acc(acc16, A16)(63 downto 0);
+              hold_C17 <= add_to_acc(acc17, A17)(63 downto 0);
+              hold_C18 <= add_to_acc(acc18, A18)(63 downto 0);
+              hold_C19 <= add_to_acc(acc19, A19)(63 downto 0);
+              hold_C20 <= add_to_acc(acc20, A20)(63 downto 0);
+              hold_C21 <= add_to_acc(acc21, A21)(63 downto 0);
+              hold_C22 <= add_to_acc(acc22, A22)(63 downto 0);
+              hold_C23 <= add_to_acc(acc23, A23)(63 downto 0);
+              hold_C24 <= add_to_acc(acc24, A24)(63 downto 0);
             else
               -- More matrices to accumulate
               matrix_count <= matrix_count + 1;
@@ -263,15 +350,15 @@ begin
     end if;
   end process;
 
-  -- Output assignments (truncate 128-bit accumulators to 64-bit outputs)
-  C0  <= acc0(63 downto 0);   C1  <= acc1(63 downto 0);   C2  <= acc2(63 downto 0);
-  C3  <= acc3(63 downto 0);   C4  <= acc4(63 downto 0);   C5  <= acc5(63 downto 0);
-  C6  <= acc6(63 downto 0);   C7  <= acc7(63 downto 0);   C8  <= acc8(63 downto 0);
-  C9  <= acc9(63 downto 0);   C10 <= acc10(63 downto 0);  C11 <= acc11(63 downto 0);
-  C12 <= acc12(63 downto 0);  C13 <= acc13(63 downto 0);  C14 <= acc14(63 downto 0);
-  C15 <= acc15(63 downto 0);  C16 <= acc16(63 downto 0);  C17 <= acc17(63 downto 0);
-  C18 <= acc18(63 downto 0);  C19 <= acc19(63 downto 0);  C20 <= acc20(63 downto 0);
-  C21 <= acc21(63 downto 0);  C22 <= acc22(63 downto 0);  C23 <= acc23(63 downto 0);
-  C24 <= acc24(63 downto 0);
+  -- Output assignments from holding registers (decoupled from accumulator internal clear)
+  C0  <= hold_C0;   C1  <= hold_C1;   C2  <= hold_C2;
+  C3  <= hold_C3;   C4  <= hold_C4;   C5  <= hold_C5;
+  C6  <= hold_C6;   C7  <= hold_C7;   C8  <= hold_C8;
+  C9  <= hold_C9;   C10 <= hold_C10;  C11 <= hold_C11;
+  C12 <= hold_C12;  C13 <= hold_C13;  C14 <= hold_C14;
+  C15 <= hold_C15;  C16 <= hold_C16;  C17 <= hold_C17;
+  C18 <= hold_C18;  C19 <= hold_C19;  C20 <= hold_C20;
+  C21 <= hold_C21;  C22 <= hold_C22;  C23 <= hold_C23;
+  C24 <= hold_C24;
 
 end architecture;

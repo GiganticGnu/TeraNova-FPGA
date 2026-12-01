@@ -1113,7 +1113,7 @@
       </xilinx:taxonomies>
       <xilinx:displayName>MatMul5x5_Accumulator</xilinx:displayName>
       <xilinx:definitionSource>package_project</xilinx:definitionSource>
-      <xilinx:coreRevision>4</xilinx:coreRevision>
+      <xilinx:coreRevision>5</xilinx:coreRevision>
       <xilinx:coreCreationDateTime>2026-01-06T15:54:07Z</xilinx:coreCreationDateTime>
     </xilinx:coreExtensions>
     <xilinx:packagingInfo>
