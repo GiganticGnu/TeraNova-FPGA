@@ -29,12 +29,12 @@
       "toggle2pulse_0": "",
       "system_ila_0": "",
       "axi_gpio_0": "",
-      "RAM_INTERFACE_0": "",
       "partitioner_v7_0": "",
       "A_BASE": "",
       "B_BASE": "",
       "axi_smc_hp0": "",
-      "ila_zero": ""
+      "ila_zero": "",
+      "RAM_INTERFACE_0": ""
     },
     "interface_ports": {
       "ddr4_sdram_062": {
@@ -3206,6 +3206,10 @@
               "M00_AXI"
             ],
             "bd_attributes": {
+              "BRIDGES": {
+                "value": "M00_AXI",
+                "value_src": "auto"
+              },
               "TYPE": {
                 "value": "interior",
                 "value_src": "default"
@@ -3341,40 +3345,6 @@
           },
           "C_IS_DUAL": {
             "value": "1"
-          }
-        }
-      },
-      "RAM_INTERFACE_0": {
-        "vlnv": "xilinx.com:hls:RAM_INTERFACE:1.0",
-        "ip_revision": "2114851766",
-        "xci_name": "accu_to_DDR_RAM_INTERFACE_0_1",
-        "xci_path": "ip\\accu_to_DDR_RAM_INTERFACE_0_1\\accu_to_DDR_RAM_INTERFACE_0_1.xci",
-        "inst_hier_path": "RAM_INTERFACE_0",
-        "has_run_ip_tcl": "true",
-        "interface_ports": {
-          "m_axi_gmem": {
-            "bd_attributes": {
-              "TYPE": {
-                "value": "END_POINT",
-                "value_src": "auto"
-              }
-            },
-            "vlnv": "xilinx.com:interface:aximm_rtl:1.0",
-            "mode": "Master",
-            "address_space_ref": "Data_m_axi_gmem",
-            "base_address": {
-              "minimum": "0x00000000",
-              "maximum": "0xFFFFFFFFFFFFFFFF",
-              "width": "64"
-            }
-          }
-        },
-        "addressing": {
-          "address_spaces": {
-            "Data_m_axi_gmem": {
-              "range": "16E",
-              "width": "64"
-            }
           }
         }
       },
@@ -3746,10 +3716,10 @@
             "vlnv": "xilinx.com:interface:aximm_rtl:1.0",
             "parameters": {
               "NUM_READ_OUTSTANDING": {
-                "value": "16"
+                "value": "2"
               },
               "NUM_WRITE_OUTSTANDING": {
-                "value": "8"
+                "value": "2"
               }
             },
             "bridges": [
@@ -3775,13 +3745,13 @@
                 "value": "256"
               },
               "NUM_READ_OUTSTANDING": {
-                "value": "16"
+                "value": "2"
               },
               "NUM_READ_THREADS": {
                 "value": "1"
               },
               "NUM_WRITE_OUTSTANDING": {
-                "value": "8"
+                "value": "2"
               },
               "NUM_WRITE_THREADS": {
                 "value": "1"
@@ -3813,6 +3783,455 @@
           },
           "CONST_WIDTH": {
             "value": "1"
+          }
+        }
+      },
+      "RAM_INTERFACE_0": {
+        "vlnv": "xilinx.com:module_ref:writer_v3:1.0",
+        "ip_revision": "1",
+        "xci_name": "accu_to_DDR_RAM_INTERFACE_0_2",
+        "xci_path": "ip\\accu_to_DDR_RAM_INTERFACE_0_2\\accu_to_DDR_RAM_INTERFACE_0_2.xci",
+        "inst_hier_path": "RAM_INTERFACE_0",
+        "has_run_ip_tcl": "true",
+        "reference_info": {
+          "ref_type": "hdl",
+          "ref_name": "writer_v3",
+          "boundary_crc": "0x0"
+        },
+        "interface_ports": {
+          "m_axi_gmem": {
+            "mode": "Master",
+            "vlnv_bus_definition": "xilinx.com:interface:aximm:1.0",
+            "vlnv": "xilinx.com:interface:aximm_rtl:1.0",
+            "parameters": {
+              "DATA_WIDTH": {
+                "value": "64",
+                "value_src": "auto"
+              },
+              "PROTOCOL": {
+                "value": "AXI4",
+                "value_src": "constant"
+              },
+              "ID_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "ADDR_WIDTH": {
+                "value": "64",
+                "value_src": "auto"
+              },
+              "AWUSER_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "ARUSER_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "WUSER_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "RUSER_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "BUSER_WIDTH": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "READ_WRITE_MODE": {
+                "value": "READ_WRITE",
+                "value_src": "constant"
+              },
+              "HAS_BURST": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_LOCK": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_PROT": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_CACHE": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_QOS": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_REGION": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_WSTRB": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_BRESP": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_RRESP": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "SUPPORTS_NARROW_BURST": {
+                "value": "1",
+                "value_src": "auto"
+              },
+              "NUM_READ_OUTSTANDING": {
+                "value": "2",
+                "value_src": "auto"
+              },
+              "NUM_WRITE_OUTSTANDING": {
+                "value": "2",
+                "value_src": "auto"
+              },
+              "MAX_BURST_LENGTH": {
+                "value": "256",
+                "value_src": "auto"
+              }
+            },
+            "address_space_ref": "m_axi_gmem",
+            "base_address": {
+              "minimum": "0x00000000",
+              "maximum": "0xFFFFFFFFFFFFFFFF",
+              "width": "64"
+            },
+            "bd_attributes": {
+              "TYPE": {
+                "value": "END_POINT",
+                "value_src": "auto"
+              }
+            },
+            "port_maps": {
+              "AWID": {
+                "physical_name": "m_axi_gmem_AWID",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "AWADDR": {
+                "physical_name": "m_axi_gmem_AWADDR",
+                "direction": "O",
+                "left": "63",
+                "right": "0"
+              },
+              "AWLEN": {
+                "physical_name": "m_axi_gmem_AWLEN",
+                "direction": "O",
+                "left": "7",
+                "right": "0"
+              },
+              "AWSIZE": {
+                "physical_name": "m_axi_gmem_AWSIZE",
+                "direction": "O",
+                "left": "2",
+                "right": "0"
+              },
+              "AWBURST": {
+                "physical_name": "m_axi_gmem_AWBURST",
+                "direction": "O",
+                "left": "1",
+                "right": "0"
+              },
+              "AWLOCK": {
+                "physical_name": "m_axi_gmem_AWLOCK",
+                "direction": "O",
+                "left": "1",
+                "right": "0"
+              },
+              "AWCACHE": {
+                "physical_name": "m_axi_gmem_AWCACHE",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "AWPROT": {
+                "physical_name": "m_axi_gmem_AWPROT",
+                "direction": "O",
+                "left": "2",
+                "right": "0"
+              },
+              "AWREGION": {
+                "physical_name": "m_axi_gmem_AWREGION",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "AWQOS": {
+                "physical_name": "m_axi_gmem_AWQOS",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "AWUSER": {
+                "physical_name": "m_axi_gmem_AWUSER",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "AWVALID": {
+                "physical_name": "m_axi_gmem_AWVALID",
+                "direction": "O"
+              },
+              "AWREADY": {
+                "physical_name": "m_axi_gmem_AWREADY",
+                "direction": "I"
+              },
+              "WID": {
+                "physical_name": "m_axi_gmem_WID",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "WDATA": {
+                "physical_name": "m_axi_gmem_WDATA",
+                "direction": "O",
+                "left": "63",
+                "right": "0"
+              },
+              "WSTRB": {
+                "physical_name": "m_axi_gmem_WSTRB",
+                "direction": "O",
+                "left": "7",
+                "right": "0"
+              },
+              "WLAST": {
+                "physical_name": "m_axi_gmem_WLAST",
+                "direction": "O"
+              },
+              "WUSER": {
+                "physical_name": "m_axi_gmem_WUSER",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "WVALID": {
+                "physical_name": "m_axi_gmem_WVALID",
+                "direction": "O"
+              },
+              "WREADY": {
+                "physical_name": "m_axi_gmem_WREADY",
+                "direction": "I"
+              },
+              "BID": {
+                "physical_name": "m_axi_gmem_BID",
+                "direction": "I",
+                "left": "0",
+                "right": "0"
+              },
+              "BRESP": {
+                "physical_name": "m_axi_gmem_BRESP",
+                "direction": "I",
+                "left": "1",
+                "right": "0"
+              },
+              "BUSER": {
+                "physical_name": "m_axi_gmem_BUSER",
+                "direction": "I",
+                "left": "0",
+                "right": "0"
+              },
+              "BVALID": {
+                "physical_name": "m_axi_gmem_BVALID",
+                "direction": "I"
+              },
+              "BREADY": {
+                "physical_name": "m_axi_gmem_BREADY",
+                "direction": "O"
+              },
+              "ARID": {
+                "physical_name": "m_axi_gmem_ARID",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "ARADDR": {
+                "physical_name": "m_axi_gmem_ARADDR",
+                "direction": "O",
+                "left": "63",
+                "right": "0"
+              },
+              "ARLEN": {
+                "physical_name": "m_axi_gmem_ARLEN",
+                "direction": "O",
+                "left": "7",
+                "right": "0"
+              },
+              "ARSIZE": {
+                "physical_name": "m_axi_gmem_ARSIZE",
+                "direction": "O",
+                "left": "2",
+                "right": "0"
+              },
+              "ARBURST": {
+                "physical_name": "m_axi_gmem_ARBURST",
+                "direction": "O",
+                "left": "1",
+                "right": "0"
+              },
+              "ARLOCK": {
+                "physical_name": "m_axi_gmem_ARLOCK",
+                "direction": "O",
+                "left": "1",
+                "right": "0"
+              },
+              "ARCACHE": {
+                "physical_name": "m_axi_gmem_ARCACHE",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "ARPROT": {
+                "physical_name": "m_axi_gmem_ARPROT",
+                "direction": "O",
+                "left": "2",
+                "right": "0"
+              },
+              "ARREGION": {
+                "physical_name": "m_axi_gmem_ARREGION",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "ARQOS": {
+                "physical_name": "m_axi_gmem_ARQOS",
+                "direction": "O",
+                "left": "3",
+                "right": "0"
+              },
+              "ARUSER": {
+                "physical_name": "m_axi_gmem_ARUSER",
+                "direction": "O",
+                "left": "0",
+                "right": "0"
+              },
+              "ARVALID": {
+                "physical_name": "m_axi_gmem_ARVALID",
+                "direction": "O"
+              },
+              "ARREADY": {
+                "physical_name": "m_axi_gmem_ARREADY",
+                "direction": "I"
+              },
+              "RID": {
+                "physical_name": "m_axi_gmem_RID",
+                "direction": "I",
+                "left": "0",
+                "right": "0"
+              },
+              "RDATA": {
+                "physical_name": "m_axi_gmem_RDATA",
+                "direction": "I",
+                "left": "63",
+                "right": "0"
+              },
+              "RRESP": {
+                "physical_name": "m_axi_gmem_RRESP",
+                "direction": "I",
+                "left": "1",
+                "right": "0"
+              },
+              "RLAST": {
+                "physical_name": "m_axi_gmem_RLAST",
+                "direction": "I"
+              },
+              "RUSER": {
+                "physical_name": "m_axi_gmem_RUSER",
+                "direction": "I",
+                "left": "0",
+                "right": "0"
+              },
+              "RVALID": {
+                "physical_name": "m_axi_gmem_RVALID",
+                "direction": "I"
+              },
+              "RREADY": {
+                "physical_name": "m_axi_gmem_RREADY",
+                "direction": "O"
+              }
+            }
+          }
+        },
+        "ports": {
+          "ap_clk": {
+            "type": "clk",
+            "direction": "I",
+            "parameters": {
+              "ASSOCIATED_RESET": {
+                "value": "ap_rst_n",
+                "value_src": "constant"
+              },
+              "FREQ_HZ": {
+                "value": "100000000",
+                "value_src": "user_prop"
+              },
+              "PHASE": {
+                "value": "0",
+                "value_src": "default_prop"
+              },
+              "CLK_DOMAIN": {
+                "value": "accu_to_DDR_ddr4_0_0_c0_ddr4_ui_clk",
+                "value_src": "user_prop"
+              }
+            }
+          },
+          "ap_rst_n": {
+            "type": "rst",
+            "direction": "I",
+            "parameters": {
+              "POLARITY": {
+                "value": "ACTIVE_LOW",
+                "value_src": "constant"
+              }
+            }
+          },
+          "DDR": {
+            "direction": "I",
+            "left": "63",
+            "right": "0"
+          },
+          "data_dout": {
+            "direction": "I",
+            "left": "1599",
+            "right": "0",
+            "parameters": {
+              "PortWidth": {
+                "value": "1600",
+                "value_src": "ip_prop"
+              }
+            }
+          },
+          "data_empty_n": {
+            "direction": "I"
+          },
+          "data_read": {
+            "direction": "O"
+          },
+          "done": {
+            "direction": "O",
+            "left": "0",
+            "right": "0",
+            "parameters": {
+              "PortWidth": {
+                "value": "1",
+                "value_src": "default_prop"
+              }
+            }
+          }
+        },
+        "addressing": {
+          "address_spaces": {
+            "m_axi_gmem": {
+              "range": "16E",
+              "width": "64"
+            }
           }
         }
       }
@@ -4051,8 +4470,8 @@
           "axi_smc_1/aresetn",
           "axi_gpio_0/s_axi_aresetn",
           "axi_smc/aresetn",
-          "RAM_INTERFACE_0/ap_rst_n",
-          "axi_smc_hp0/aresetn"
+          "axi_smc_hp0/aresetn",
+          "RAM_INTERFACE_0/ap_rst_n"
         ]
       },
       "rst_ps8_0_99M_peripheral_reset": {
@@ -4098,10 +4517,10 @@
           "toggle2pulse_0/clk",
           "system_ila_0/clk",
           "axi_gpio_0/s_axi_aclk",
-          "RAM_INTERFACE_0/ap_clk",
           "zynq_ultra_ps_e_0/saxihp0_fpd_aclk",
           "partitioner_v7_0/clk",
-          "axi_smc_hp0/aclk"
+          "axi_smc_hp0/aclk",
+          "RAM_INTERFACE_0/ap_clk"
         ]
       }
     },
@@ -4126,9 +4545,9 @@
           }
         }
       },
-      "/RAM_INTERFACE_0": {
+      "/partitioner_v7_0": {
         "address_spaces": {
-          "Data_m_axi_gmem": {
+          "m_axi_rd": {
             "segments": {
               "SEG_zynq_ultra_ps_e_0_HP0_DDR_HIGH": {
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_DDR_HIGH",
@@ -4143,8 +4562,7 @@
               "SEG_zynq_ultra_ps_e_0_HP0_LPS_OCM": {
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_LPS_OCM",
                 "offset": "0x00000000FF000000",
-                "range": "16M",
-                "is_excluded": "TRUE"
+                "range": "16M"
               },
               "SEG_zynq_ultra_ps_e_0_HP0_PCIE_HIGH1": {
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_PCIE_HIGH1",
@@ -4170,9 +4588,9 @@
           }
         }
       },
-      "/partitioner_v7_0": {
+      "/RAM_INTERFACE_0": {
         "address_spaces": {
-          "m_axi_rd": {
+          "m_axi_gmem": {
             "segments": {
               "SEG_zynq_ultra_ps_e_0_HP0_DDR_HIGH": {
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_DDR_HIGH",
@@ -4183,11 +4601,6 @@
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_DDR_LOW",
                 "offset": "0x0000000000000000",
                 "range": "2G"
-              },
-              "SEG_zynq_ultra_ps_e_0_HP0_LPS_OCM": {
-                "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_LPS_OCM",
-                "offset": "0x00000000FF000000",
-                "range": "16M"
               },
               "SEG_zynq_ultra_ps_e_0_HP0_PCIE_HIGH1": {
                 "address_block": "/zynq_ultra_ps_e_0/SAXIGP2/HP0_PCIE_HIGH1",
