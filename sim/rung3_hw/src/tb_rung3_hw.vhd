@@ -29,6 +29,10 @@
 --   DDR_BASE_HI     DDR input of RAM_INTERFACE = DDR_BASE_HI * 2^32 (4 = real)
 --   BRAM_LAT        BRAM port-B read latency (1 = as configured)
 --   CPU_LOADS_BRAM  0 = start with empty BRAMs
+--   STALL_PCT       random AWREADY/WREADY back-pressure in % of cycles (0 = off)
+--   WRITER          report title only; WHICH writer is simulated is decided
+--                   by the compiled RAM_INTERFACE (HLS writer fix or
+--                   sim/steps/5_writer_no_wait, see run_rung3_hw.bat)
 --   FILL_POISON     1 = C is filled with 0xDEADBEEFDEADBEEF before a run, so
 --                   "never written" and "written as 0" look different
 --                   (0 = fill with 0, exactly like the application)
@@ -51,7 +55,9 @@ entity tb_rung3_hw is
     T_BRAM_WR_NS   : integer := 150;     -- one 32-bit PS -> BRAM write
     T_DDR_RD_NS    : integer := 300;     -- one 64-bit PL-DDR4 -> PS read
     T_GPIO_NS      : integer := 150;     -- GPIO write PS -> PL
-    T_IRQ_NS       : integer := 1000);   -- done edge -> ISR time stamp
+    T_IRQ_NS       : integer := 1000;    -- done edge -> ISR time stamp
+    STALL_PCT      : integer := 0;       -- random AXI back-pressure (% of cycles), 0 = as the model
+    WRITER         : integer := 2);      -- only for the report title: 2 = HLS writer fix, 3 = writer v3 (no wait per tile)
 end entity;
 
 architecture sim of tb_rung3_hw is
@@ -262,7 +268,7 @@ begin
       done => done_v);
   done <= done_v(0);
 
-  ddr : entity work.axi_ddr_model generic map (B_LATENCY => LAT)
+  ddr : entity work.axi_ddr_model generic map (B_LATENCY => LAT, STALL_PCT => STALL_PCT)
     port map (clk => clk, rst => rst,
       awvalid => awvalid, awready => awready, awaddr => awaddr, awlen => awlen,
       awsize => awsize, awburst => awburst,
@@ -488,7 +494,11 @@ begin
     end procedure;
   begin
     say("");
-    say("=== rung 3 (partitioner v6 + writer fix) on the board model ===");
+    if WRITER = 3 then
+      say("=== rung 3 + writer v3 (partitioner v6, writer without per-tile wait) on the board model ===");
+    else
+      say("=== rung 3 (partitioner v6 + writer fix) on the board model ===");
+    end if;
     say("DDR input of RAM_INTERFACE = 0x" & hex(DDR_BASE) & ", BRAM read latency = " & integer'image(BRAM_LAT) &
         ", DDR4 write latency = " & integer'image(LAT) & " cycles, CPU loads BRAMs = " &
         integer'image(CPU_LOADS_BRAM) & ", C filled with 0x" & hex(FILL_VAL) & " before each run");

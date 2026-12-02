@@ -71,7 +71,7 @@
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen \\
 \textbf{Student number}  & 4994817 \\
-\textbf{Period covered}  & 30 September -- 30 October 2026 \\
+\textbf{Period covered}  & 30 September -- 27 November 2026 \\
 \textbf{Platform}        & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
 \textbf{Tools}           & Vivado / Vitis / Vitis HLS 2025.1.1 \\
 \end{tabular}
@@ -95,7 +95,11 @@ This log records the work I carried out to take over the FPGA matrix-multiplicat
   \item preparing the baseline measurement on the ZCU102 (measurement application and build package);
   \item simulating the complete PL data path, including the real HLS RTL, while the board was not available;
   \item designing and simulating the first improvement: a faster \code{matrix\_partitioner\_B};
-  \item organising all improvements as an \emph{improvement ladder} of four rungs, each simulated and prepared for the board on its own git branch.
+  \item organising all improvements as an \emph{improvement ladder} of four rungs, each simulated and prepared for the board on its own git branch;
+  \item running the ladder in the Vivado simulator (XSim), as the tutor asked;
+  \item finding out, with a cycle-accurate model of the board, why the first rung-3 board run returned an all-zero result, and measuring how long each stage of the calculation takes;
+  \item presenting the FPGA part at the Midterm Design Review, and following up its feedback;
+  \item a result writer that no longer waits after every tile (rung 5), simulated on the board model, in the ladder and in the Vivado ladder project.
 \end{enumerate}
 
 All work was done in the workspace \code{C:\textbackslash PLD}; the files received from the previous group are kept unchanged in a separate folder.
@@ -131,11 +135,20 @@ Ladder rung 2: writer fix, HLS build and co-simulation (\code{writer-fix}) & \ok
 Ladder rung 3: partitioner v6 in the design (\code{partitioner-v6}) & \ok{} (simulated, validated) \\
 Ladder rung 4: burst data path, block design and application (\code{burst-datapath}) & \ok{} (simulated, validated) \\
 Simulation report updated with the ladder; board guide per rung & \ok \\
-Bitstreams and hardware exports (\code{.xsa}) of the five rungs & \open{} (licence on Badr's laptop) \\
-Board measurement of the five rungs on the ZCU102 & \open{} (board available, builds pending) \\
+Bitstreams and hardware exports (\code{.xsa}) of the five rungs & \open{} (rung 3 built; others on Badr's laptop) \\
+Ladder simulated in Vivado XSim (all five rungs side by side) & \ok{} (cycle counts identical to GHDL) \\
+Vivado simulation guide and rung simulation guide & \ok \\
+Rung 3 on the ZCU102 & \open{} (runs in 123\,\textmu s, but $C$ reads back as all zeros) \\
+Board model of rung 3: data check per stage and time per stage & \ok{} (design correct in simulation) \\
+Board measurement of the five rungs on the ZCU102 & \open \\
+Fixed-point data (replacing integers) as the next rung & \open{} (decided, not started) \\
+Midterm Design Review (FPGA part) presented & \ok \\
+Ladder rung 5: writer v3, no wait per tile (\code{writer-no-wait}) & \ok{} (simulated; block-design script ready, not yet run) \\
+Ladder in the Vivado project extended to six rungs & \ok{} (checked with GHDL; to be run in XSim) \\
+Review feedback: zero values and sparse matrix multiplication & \ok{} (researched, note written; not implemented) \\
 \bottomrule
 \end{tabularx}
-\caption{Status at the end of the logged period.}
+\caption{Status on 27 November 2026.}
 \end{table}
 
 % ==================================================================
@@ -452,6 +465,131 @@ Committed and pushed as \code{b99091c}.
 
 \textbf{Documentation.} I updated the simulation report with the ladder and wrote a board guide that explains, rung by rung, how each branch is built, loaded onto the ZCU102 and measured.
 
+% ------------------------------------------------------------------
+\subsection{5 November 2026 -- The ladder in the Vivado simulator}
+% ------------------------------------------------------------------
+\textbf{Why.} The tutor wants to see the improvements as Vivado simulations. Until now all simulations ran in GHDL, and I had never managed to get a simulation working in Vivado itself.
+
+\textbf{Setup} (\code{sim\textbackslash vivado}). One XSim simulation runs all five rungs side by side: five copies of the PL data path, each compiled into its own VHDL library (\code{rung0}\ldots\code{rung4}), on one 100\,MHz clock and one start pulse. In the wave window you see directly how much sooner each rung finishes, with a marker at every \code{done}. The design RTL is not copied; the scripts take it from \code{C:\textbackslash PLD\textbackslash sim}, the same files the ladder runner uses. Each rung checks its own result: all 2\,500 words of $C$, exactly 100 output blocks and no unexpected AXI reads.
+\begin{itemize}[noitemsep]
+  \item \code{create\_ladder\_project.tcl} creates the Vivado project and \code{ladder\_waves.tcl} builds the wave view;
+  \item \code{run\_ladder\_batch.bat} runs the same simulation without a project (\code{xvhdl}, \code{xelab}, \code{xsim});
+  \item \code{src\textbackslash tb\_ladder.vhd} is the top level; \code{rung\_core\_bram.vhd} and \code{rung\_core\_axi.vhd} are copies of \code{tb\_chain\_rtl} and \code{tb\_chain\_axi} with ports, built-in data and a built-in result check.
+\end{itemize}
+
+\textbf{Result.} The cycle counts are identical to the GHDL ladder: 101\,186 / 27\,186 / 27\,071 / 10\,052 / 10\,073 cycles at $L = 20$ and 101\,586 / 58\,576 / 27\,151 / 18\,052 / 18\,153 at $L = 100$, all PASS. I also checked that the checker fails when the expected value is deliberately wrong.
+
+\textbf{Guides.} I wrote two guides: a \emph{Vivado Simulation Guide} that explains XSim from zero (with a practice counter in \code{sim\textbackslash vivado\textbackslash practice}), and a \emph{Rung Simulation Guide} for showing the ladder to the tutor step by step.
+
+% ------------------------------------------------------------------
+\subsection{November 2026 -- First board run of rung 3}
+% ------------------------------------------------------------------
+Badr built rung 3 (branch \code{partitioner-v6}) and ran it on the ZCU102 at \code{-O0}. The PL finished in \textbf{123\,\textmu s}, close to the simulated 101\,\textmu s at $L = 20$. However, all 2\,500 values of $C$ read back as \textbf{0}. The ladder simulation had not caught this.
+
+\textbf{Feedback from the tutor.} Besides the Vivado simulations, the tutor wants to see how long each part of the calculation takes (BRAM write, multiplication, write-back and so on), not only the total run time. She again stressed pipelining and using something other than integer numbers.
+
+% ------------------------------------------------------------------
+\subsection{10 November 2026 -- A board model of rung 3}
+% ------------------------------------------------------------------
+\textbf{Why.} The ladder testbench simplifies the board: it gives \code{RAM\_INTERFACE} the address \code{DDR = 0}, decodes only part of the write address, runs only once and leaves out the block-design glue. Any of these could hide the cause of the zeros. So I wrote a new testbench, \code{tb\_rung3\_hw} (\code{sim\textbackslash rung3\_hw}), that follows the board as closely as possible without hardware.
+\begin{itemize}[noitemsep]
+  \item \textbf{Taken from the real build:} the RTL of every IP exactly as packaged on branch \code{partitioner-v6}; the block-design wiring (four \code{mult\_gen} on the BRAM addresses, the BRAM-to-partitioner mapping, the \code{ilconcat} order, \code{DDR\_BASEADDRESS = 0x4\_0000\_0000}); the BRAM settings from the \code{.xci} files; \code{toggle2pulse}; and two back-to-back runs as in \code{helloworld.c}.
+  \item \textbf{Modelled:} CPU access times and interrupt latency (generics), and SmartConnect plus DDR4 with full 64-bit address decoding (DECERR outside the 512\,MB segment) and a write-response latency \code{LAT}.
+  \item \textbf{Golden model at every stage:} BRAM $\rightarrow$ partitioner $\rightarrow$ multiplier $\rightarrow$ accumulator $\rightarrow$ AXI address $\rightarrow$ AXI data $\rightarrow$ AXI response $\rightarrow$ $C$ read back. The first stage with errors is where it goes wrong. $C$ is filled with \code{0xDEADBEEFDEADBEEF} before every run, so ``never written'' and ``written as 0'' can be told apart.
+\end{itemize}
+
+\textbf{Result 1: the design is correct.} Both runs pass 2\,500/2\,500 with 0 errors at every stage, including the real \code{0x4\_0000\_0000} address and the 4\,KB burst splits of the HLS adapter. What-if runs show what each possible cause would look like:
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Yllr@{}}
+\toprule
+\textbf{Cause} & \textbf{First wrong stage} & \textbf{$C$ after the run} & \textbf{PL time} \\
+\midrule
+None (real design) & -- & correct & 120.5\,\textmu s \\
+PL reads empty BRAMs & 1 (BRAM $\rightarrow$ partitioner) & written as 0 & unchanged \\
+Writer address not in DDR4 & 7 (DECERR) & never written & shorter \\
+BRAM read latency 2 & 1 (shifted by one) & wrong, not 0 & unchanged \\
+\bottomrule
+\end{tabularx}
+\caption{What-if runs of the rung-3 board model ($L = 40$).}
+\end{table}
+The application clears $C$ to 0 before every run, which makes ``written as 0'' and ``never written'' look the same on the board. The PL time grows almost linearly with the DDR4 write latency (86\,\textmu s at $L = 5$, 121\,\textmu s at $L = 40$, 181\,\textmu s at $L = 100$). The measured 123\,\textmu s matches about 40 cycles of real DDR4 latency, so the writes probably did reach the DDR4 and the PL computed with $A = B = 0$. This is an inference, not a proof.
+
+\textbf{Most likely cause to check first:} the Vitis application in \code{C:\textbackslash PLD} is currently the rung-4 version, which reads $A$ and $B$ from PS DDR. Running it on rung-3 hardware gives exactly an all-zero result. The board checks, in order: (1) make sure the application and bitstream belong to the same rung; (2) fill $C$ with \code{0xDEADBEEF\ldots} instead of 0 in \code{run\_once()}; (3) if $C$ is 0, look at the BRAM outputs with the ILA that is already in the design.
+
+\textbf{Result 2: time per stage} (one run at $L = 40$; CPU parts are estimates until the board probes are measured):
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrl@{}}
+\toprule
+\textbf{Stage} & \textbf{Time} & \textbf{Source} \\
+\midrule
+CPU writes $A$, $B$ into the BRAMs (10\,000 $\times$ 32 bit) & 1\,500\,\textmu s & model \\
+Start: GPIO $\rightarrow$ \code{toggle2pulse} $\rightarrow$ partitioner & 0.18\,\textmu s & model + RTL \\
+PL: on-chip copy of $A$, $B$ (2\,500 elements) & 25.1\,\textmu s & RTL \\
+PL: multiply + accumulate (1\,000 block pairs) & 94.2\,\textmu s & RTL \\
+PL: last product $\rightarrow$ last write response $\rightarrow$ \code{done} & 1.3\,\textmu s & RTL \\
+\textbf{PL total (start $\rightarrow$ done)} & \textbf{120.5\,\textmu s} & RTL \\
+Interrupt latency & 1\,\textmu s & model \\
+CPU reads $C$ back (2\,500 $\times$ 64 bit) & 750\,\textmu s & model \\
+\bottomrule
+\end{tabular}
+\caption{Time per stage of rung 3 (\code{results\textbackslash rung3\_stage\_timing.png}).}
+\end{table}
+Inside the PL (12\,056 cycles) the multiplier is busy for 8\,422 cycles, and for 3\,853 cycles the accumulator has a finished block waiting for the writer, because \code{RAM\_INTERFACE} still collects the five write responses of every block before it takes the next one. The next PL improvement is therefore a writer that only counts the responses at the end (expected about 86\,\textmu s, independent of the latency). End to end, the CPU's single BRAM writes and DDR4 reads dominate, which is what rung 4 addresses.
+
+% ------------------------------------------------------------------
+\subsection{12 November 2026 -- Rung-3 model in Vivado, commit}
+% ------------------------------------------------------------------
+\code{create\_rung3\_project.tcl} creates a Vivado project for the board model, runs it and opens a wave view in which a \code{stage} row names the running stage, with markers at every stage boundary, and a \code{VALUES} group shows $A$, $B$ and $C$ as decimal numbers at every point of the data path. The Vivado run gives the same result as the batch run (all runs correct, 120.52\,\textmu s). The Vivado ladder project, the rung-3 board model and both simulation guides are committed (\emph{``Vivado simulations: ladder project, rung-3 board model, sim guides''}).
+
+\textbf{Next rung decided:} replace the integer data by fixed-point numbers, as the tutor keeps asking.
+
+% ------------------------------------------------------------------
+\subsection{November 2026 -- Midterm Design Review}
+% ------------------------------------------------------------------
+I presented the FPGA part of the group's Midterm Design Review (rungs 1--3: 10$\times$ faster PL in simulation, same results as the baseline). The next steps on the slide were: a writer that stops waiting per tile, fixed-point numbers instead of integers, and running the rungs on the ZCU102. The presentation went well. Two points of feedback:
+\begin{itemize}[noitemsep]
+  \item check whether many of the matrix values are 0; a product with a zero operand is known in advance and does not have to be computed;
+  \item people use \emph{sparse} matrix multiplication and report speed-ups of orders of magnitude; look into it.
+\end{itemize}
+Both are researched in a separate note (\emph{Sparsity Note}, 27 November); nothing is implemented yet.
+
+% ------------------------------------------------------------------
+\subsection{27 November 2026 -- Rung 5: a writer that does not wait per tile}
+% ------------------------------------------------------------------
+\textbf{Why.} The board model of 10 November showed that \code{RAM\_INTERFACE} still collects the five write responses of every $5\times5$ block before it accepts the next one, so the accumulator stalls for 3\,853 cycles per run and the PL time grows by about $100\times L$.
+
+\textbf{What I did.}
+\begin{itemize}[noitemsep]
+  \item \textbf{Writer v3} (\code{sim\textbackslash steps\textbackslash 5\_writer\_no\_wait\textbackslash RAM\_INTERFACE.vhd}): hand-written RTL with exactly the ports of the HLS-generated \code{RAM\_INTERFACE}, so it drops into every testbench and into the block design. AW, W and B work independently: the bursts of a block are requested back to back, the 25 values follow, the block buffer is free as soon as the last value is accepted, and responses are only counted (\code{BREADY} always high). \code{done} rises when the last block is sent and \emph{all} responses are in, so the CPU never reads $C$ too early. At most 16 bursts in flight; rows that cross a 4\,KB boundary are split, as the HLS adapter did. I chose RTL over HLS because the HLS writer is called once per block and collects that block's responses before returning; moving the wait to the end of the run would need a restructured HLS design whose timing again depends on the adapter.
+  \item \textbf{Board model} (\code{sim\textbackslash rung3\_hw}): a writer switch (\code{run\_rung3\_hw.bat \ldots\ v3}, \code{create\_writer\_v3\_project.tcl}), a \code{WRITER} generic for the report title, and a \code{STALL\_PCT} generic in the DDR4 model for random AXI back-pressure.
+  \item \textbf{Ladder}: rung 5 \code{5\_writer\_no\_wait} on top of rung 4 in \code{ladder.json}; the Vivado ladder project, batch script, top level and wave view now have six rungs.
+  \item \textbf{Board}: \code{hdl\textbackslash writer\_v3.vhd} (same logic, entity \code{writer\_v3}, \code{X\_INTERFACE} attributes, VHDL-93 for a module reference, also simulated) and \code{scripts\textbackslash 7\_writer\_v3.tcl}, which replaces the HLS cell \code{RAM\_INTERFACE\_0} by the module reference under the same name and restores every connection and the address window. To run on a new branch \code{writer-no-wait} made from \code{burst-datapath}. Not yet run (needs Vivado on my PC; no licence needed for the block-design change).
+\end{itemize}
+
+\textbf{Results} (GHDL; the six-rung Vivado top level was run with the same VHDL in GHDL):
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Case} & \textbf{HLS writer} & \textbf{Writer v3} \\
+\midrule
+Board model, rung 3, $L = 40$: PL total & 120.52\,\textmu s & \textbf{85.76\,\textmu s} (1.41$\times$) \\
+\quad multiply + accumulate phase & 94.16\,\textmu s & 59.94\,\textmu s \\
+\quad accumulator waiting for the writer & 3\,853 cycles & 0 cycles \\
+Board model, PL total at $L = 5 / 20 / 100 / 200$ & 85.6 / 100.5 / 180.5 / 280.5\,\textmu s & 85.4 / 85.6 / 86.4 / 92.7\,\textmu s \\
+Board model, 30\,\% random back-pressure, $L = 40$ & 132.10\,\textmu s & 85.89\,\textmu s \\
+Ladder, rung 4 $\rightarrow$ rung 5, $L = 20$ & 10\,073 cycles & \textbf{8\,577 cycles} (1.17$\times$) \\
+Ladder, rung 4 $\rightarrow$ rung 5, $L = 100$ & 18\,153 cycles & \textbf{8\,737 cycles} (2.08$\times$) \\
+\bottomrule
+\end{tabular}
+\caption{Writer v3 against the HLS writer. Every run is correct (2\,500/2\,500).}
+\end{table}
+All checks pass: two runs back to back with one interrupt each, 504 bursts per run with 0 protocol warnings, the outstanding limit reached at $L = 400$, and random and \code{helloworld} data in the ladder with a restart without reset. The fault signatures of the board model are unchanged (wrong address $\rightarrow$ all DECERR and ``never written''; empty BRAMs $\rightarrow$ ``written as 0''). Rung 5 is 11.8$\times$ faster than the baseline on the PL. A block pair now leaves the partitioner every 6 cycles without exception, so the \textbf{multiplier sets the pace}; the next limits are the multiplier (6\,000 cycles) and loading A and B (2\,529 cycles).
+
+\textbf{Reports.} Simulation report (new section ``Writer v3'', ladder and XSim tables, abstract, conclusion), board guide (rung 5) and rung simulation guide (six rungs) updated; new \emph{Sparsity Note} on the review feedback.
+
 % ==================================================================
 \section{Files created and modified}
 % ==================================================================
@@ -496,7 +634,20 @@ Committed and pushed as \code{b99091c}.
 \code{sim\textbackslash steps\textbackslash 2\_writer\_fix\textbackslash *} & Generated RTL of the new writer for simulation \\
 \code{sim\textbackslash axi\_rd\_mem\_model.vhd}, \code{tb\_chain\_axi.vhd} & AXI4 read-slave model and testbench of rung 4 \\
 \code{sim\textbackslash make\_ladder\_figures.py} & Ladder figures for the simulation report \\
-\code{report\textbackslash TeraNova\textbackslash board\_guide\textbackslash *} & Board guide: building and measuring every rung (30 Oct) \\
+\code{report\textbackslash TeraNova\textbackslash board\_guide\textbackslash *} & Board guide: building and measuring every rung (30 Oct; troubleshooting for an all-zero $C$ added 12 Nov) \\
+\code{sim\textbackslash vivado\textbackslash *} & Ladder in the Vivado simulator: project script, wave view, batch script, testbench sources (5 Nov) \\
+\code{sim\textbackslash rung3\_hw\textbackslash src\textbackslash *} & Board model of rung 3: testbench, DDR4/SmartConnect model, BRAM model, \code{toggle2pulse} (10 Nov) \\
+\code{sim\textbackslash rung3\_hw\textbackslash *.tcl}, \code{run\_rung3\_hw.bat}, \code{rung3.wcfg} & Vivado project, wave view and batch run of the board model \\
+\code{sim\textbackslash rung3\_hw\textbackslash results\textbackslash *} & Logs of the real design and the what-if runs, latency sweep, stage-timing figure \\
+\code{report\textbackslash TeraNova\textbackslash vivado\_sim\_guide\textbackslash *} & Vivado Simulation Guide with practice counter (5 Nov) \\
+\code{report\textbackslash TeraNova\textbackslash ladder\_sim\_guide\textbackslash *} & Rung Simulation Guide for the tutor demo (5 Nov; six rungs 27 Nov) \\
+\code{sim\textbackslash steps\textbackslash 5\_writer\_no\_wait\textbackslash RAM\_INTERFACE.vhd} & Rung 5: writer v3, drop-in for the HLS writer (27 Nov) \\
+\code{hdl\textbackslash writer\_v3.vhd}, \code{scripts\textbackslash 7\_writer\_v3.tcl} & Rung 5: board version (module reference) and block-design script \\
+\code{sim\textbackslash rung3\_hw\textbackslash create\_writer\_v3\_project.tcl}, \code{make\_writer\_figure.py} & Board model with writer v3 in Vivado; comparison figure \\
+\code{sim\textbackslash rung3\_hw\textbackslash results\textbackslash writer\_v3\textbackslash *} & Logs of the writer comparison (latency sweep, back-pressure, what-if) \\
+\code{sim\textbackslash rung3\_hw\textbackslash src\textbackslash axi\_ddr\_model.vhd}, \code{tb\_rung3\_hw.vhd} & Back-pressure option (\code{STALL\_PCT}), \code{WRITER} generic \\
+\code{sim\textbackslash vivado\textbackslash *} & Six rungs (27 Nov) \\
+\code{report\textbackslash TeraNova\textbackslash sparsity\_note\textbackslash *} & Note on the review feedback: zero values and sparse matrix multiplication \\
 \midrule
 \code{backup\textbackslash *} & Old partitioner VHDL and \code{RAM\_INTERFACE} IP \\
 \code{backup\textbackslash S7\_integration*\_2026-10-07} & Full copies of the Vivado project and Vitis workspace (7 Oct) \\
@@ -532,12 +683,36 @@ Scripts check the Vivado version and the git branch & Opening the project in 202
 Writer fix before partitioner v6 & With v5b the writer limited the speed above $L = 37$; fixing it first makes rungs 1 and 3 independent of the unmeasured memory latency. \\
 Rung 4 keeps the 100\,MHz clock and the PL DDR4 controller & Only the data path changes, so the measured difference belongs to that change alone. \\
 Partitioner v7 as an RTL module reference, not as packaged IP & Its ports differ completely from revisions 4--6; a module reference infers the AXI master from the VHDL attributes and needs no re-packaging. \\
+All five rungs in one Vivado simulation & One clock and one start pulse make the difference between the rungs visible at a glance; separate libraries let the variants keep their entity names. \\
+A separate board model for rung 3 instead of extending the ladder testbench & The ladder testbench simplifies exactly the parts (address decoding, glue, repeated runs) that could cause the zeros; a model that follows the build can rule them out. \\
+Fill $C$ with a poison value instead of 0 & Only then can ``never written'' be told apart from ``written as 0''. \\
+Fixed-point data as the next rung & The tutor keeps stressing it, and the data of the real application is not integer. \\
+Writer v3 as hand-written RTL, not HLS & The HLS writer waits per call (= per block); RTL gives exact control over when responses are waited for, keeps the ports, and simulates without Vitis. \\
+Writer v3 keeps the cell name \code{RAM\_INTERFACE\_0} and all port names & Every testbench, the ILA probes and the application stay unchanged; the block-design script can restore the connections automatically. \\
+Rung 5 on top of rung 4 (cumulative), compared on the rung-3 board model as well & The ladder stays cumulative for the board runs; the board model is where the per-tile wait was found and gives the like-for-like comparison. \\
+Sparse multiplication: research first, no implementation & Whether it helps depends entirely on the real matrices, which we have not seen yet. \\
 \bottomrule
 \end{longtable}
 
 % ==================================================================
 \section{Open issues and next steps}
 % ==================================================================
+\emph{Status 27 November.}
+\begin{enumerate}[noitemsep]
+  \item \textbf{Rung 5 into the design}: make branch \code{writer-no-wait} from \code{burst-datapath}, run \code{7\_writer\_v3.tcl} (Vivado 2025.1.1), check validation, commit; Badr builds it (check WNS $\geq 0$; the writer's 25-to-1 multiplexer has not been through synthesis yet).
+  \item \textbf{Vivado runs for the tutor}: \code{create\_ladder\_project.tcl} (six rungs) and \code{create\_writer\_v3\_project.tcl}; expected 8\,577 cycles for rung 5 at $L = 20$ and 85.76\,\textmu s on the board model.
+  \item \textbf{Sparsity}: ask TeraNova (or produce with the group's RCWA data generation) a set of real matrices and measure the fraction of zeros per element and per $5\times5$ tile, as described in the Sparsity Note, before deciding anything.
+  \item \textbf{Fixed point}: still the next rung; together with a multiplier that accepts a new pair every cycle, because the multiplier now sets the pace.
+  \item Items 1--3 of 12 November (rung 3 on the board, CPU probes, remaining board runs) are still open.
+\end{enumerate}
+\emph{Status 12 November.} Item 4 (writer) is done as rung 5 (27 November).
+\begin{enumerate}[noitemsep]
+  \item \textbf{Rung 3 on the board}: run it again with the rung-3 application of branch \code{partitioner-v6} and the matching bitstream, with $C$ filled with \code{0xDEADBEEF\ldots}. If $C$ is still 0, look at the BRAM outputs with the ILA (probes 2--5). See the troubleshooting section of the board guide.
+  \item \textbf{CPU probes}: measure the BRAM write, DDR4 read, GPIO and interrupt times on the board and put them into the board model (generics) and \code{ladder.json}, so the stage timing no longer uses estimates.
+  \item \textbf{Remaining builds and board runs}: rungs 0, 1, 2 and 4, in ladder order.
+  \item \textbf{Writer}: stop collecting the write responses per block; only count them at the end (expected PL time about 86\,\textmu s, independent of the latency).
+  \item \textbf{Fixed point}: design the fixed-point rung (format, effect on multiplier and accumulator widths) and simulate it.
+\end{enumerate}
 \emph{Status 30 October.} Items 1, 6, 7 and 9 of the list below (written on 29 October) are done: the work is committed, v5b and the writer fix are rungs 1 and 2, and the burst data path is rung 4. What remains:
 \begin{enumerate}[noitemsep]
   \item \textbf{Builds}: Badr builds the five rungs in ladder order (\code{baseline-1}, \code{partitioner-v5b}, \code{writer-fix}, \code{partitioner-v6}, \code{burst-datapath}) and commits each \code{.xsa} to its branch, as described in the board guide. WNS must be $\geq 0$ for each.

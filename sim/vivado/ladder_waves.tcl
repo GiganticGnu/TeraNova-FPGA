@@ -10,9 +10,9 @@
 #
 # Layout
 #   Overview          start, and per rung: busy (= PL run time), done, cycle counter
-#   Rung 0 .. Rung 4  the inside of each rung: partitioner state and block
+#   Rung 0 .. Rung 5  the inside of each rung: partitioner state and block
 #                     counters, the handshakes between the blocks, the AXI
-#                     write channel (and for rung 4 the AXI read channel)
+#                     write channel (and for rungs 4-5 the AXI read channel)
 # Markers are placed where each rung raises done.
 # =============================================================================
 
@@ -22,6 +22,7 @@ set tn_names {
     "Rung 2 - writer fix (overlapped responses)"
     "Rung 3 - partitioner v6 (on-chip copy, reuse)"
     "Rung 4 - burst data path (AXI read)"
+    "Rung 5 - writer v3 (no wait per tile)"
 }
 
 # add one signal; a missing signal gives a warning instead of stopping the script
@@ -43,16 +44,16 @@ set cfg [current_wave_config]
 set ov [add_wave_group "Overview - one 50x50 multiplication per rung"]
 tn_add $ov /tb_ladder/rst
 tn_add $ov /tb_ladder/start
-for {set r 0} {$r < 5} {incr r} {
+for {set r 0} {$r < 6} {incr r} {
     tn_add $ov /tb_ladder/r$r/busy      "" "busy  rung $r"
 }
-for {set r 0} {$r < 5} {incr r} {
+for {set r 0} {$r < 6} {incr r} {
     tn_add $ov /tb_ladder/r$r/pl_cycles "" "cycles rung $r"
 }
 tn_add $ov /tb_ladder/all_checked "" "all results checked"
 
 # ------------------------------------------------------------------ per rung
-for {set r 0} {$r < 5} {incr r} {
+for {set r 0} {$r < 6} {incr r} {
     set u /tb_ladder/r$r
     set g [add_wave_group [lindex $tn_names $r]]
 
@@ -91,11 +92,14 @@ for {set r 0} {$r < 5} {incr r} {
     tn_add $gw $u/bvalid
     tn_add $gw $u/bready
     tn_add $gw $u/done
+    if {$r == 5} {
+        tn_add $gw $u/ri/outst unsigned "bursts in flight (writer v3)"
+    }
 }
 
 # ------------------------------------------------------------------ markers
 # t_done_ns is the time (ns) at which the rung saw done; 0 if it never finished
-for {set r 0} {$r < 5} {incr r} {
+for {set r 0} {$r < 6} {incr r} {
     if {[catch {
         set t [get_value /tb_ladder/r$r/t_done_ns]
         if {$t > 0} { add_wave_marker -into $cfg -name "rung $r done" $t ns }

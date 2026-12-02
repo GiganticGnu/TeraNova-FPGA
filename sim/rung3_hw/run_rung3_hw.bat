@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================================
 rem  run_rung3_hw.bat  --  rung 3 as it is built on the board, in XSim
-rem  Kai Janssen, Nov 2026, Vivado 2025.1.1 (simulation only, no licence needed)
+rem  Kai Janssen, Nov 2026 (writer v3 option 27 Nov 2026), Vivado 2025.1.1 (simulation only, no licence needed)
 rem
 rem    run_rung3_hw.bat                 LAT = 40 cycles, 2 runs, text report only
 rem    run_rung3_hw.bat 40 gui          same, and open the wave view (stage signal,
@@ -9,6 +9,14 @@ rem                                     groups per block, markers per stage)
 rem    run_rung3_hw.bat 20              other DDR4 write-response latency
 rem    run_rung3_hw.bat whatif          the three what-if cases (1 run each):
 rem                                     DDR input 0, BRAMs not loaded, BRAM latency 2
+rem
+rem  Writer v3 (27 Nov 2026, no wait per tile): put "v3" as the THIRD argument,
+rem    run_rung3_hw.bat 40 batch v3     rung 3 with the new writer, text report
+rem    run_rung3_hw.bat 40 gui v3       same, with the wave view
+rem    run_rung3_hw.bat sweep v3        L = 5, 20, 40, 100, 200 (and the same with
+rem                                     "sweep" alone for the HLS writer)
+rem    run_rung3_hw.bat whatif v3       the what-if cases with the new writer
+rem  The output then goes to batch_v3 instead of batch.
 rem
 rem  Sources: the testbench + models in .\src, the design RTL from C:\PLD\sim
 rem  (identical to ip_repo on branch partitioner-v6). Output goes to .\batch
@@ -18,6 +26,9 @@ setlocal
 set LAT=%~1
 if "%LAT%"=="" set LAT=40
 set MODE=%~2
+set WRITER=%~3
+if /i "%LAT%"=="sweep" set WRITER=%~2
+if /i "%LAT%"=="whatif" set WRITER=%~2
 set SETTINGS=C:\Xilinx\2025.1.1\Vivado\settings64.bat
 
 where xvhdl >nul 2>nul
@@ -32,10 +43,16 @@ set H=%~dp0
 set S=%~dp0..
 set R=%S%\steps\2_writer_fix\hls_rtl
 set B=%~dp0batch
+set WG=2
+if /i "%WRITER%"=="v3" (
+  set B=%~dp0batch_v3
+  set WG=3
+)
 if not exist "%B%" mkdir "%B%"
 cd /d "%B%"
 
 echo === 1/3 compile (xvhdl) ===
+if /i "%WRITER%"=="v3" goto compile_v3
 call xvhdl -2008 -relax -work xil_defaultlib -log xvhdl.log ^
     "%S%\MatMul5x5.vhd" ^
     "%S%\MatMul5x5_IF_IN.vhd" ^
@@ -56,11 +73,28 @@ call xvhdl -2008 -relax -work xil_defaultlib -log xvhdl.log ^
     "%H%src\axi_ddr_model.vhd" ^
     "%H%src\tb_rung3_hw.vhd"
 if errorlevel 1 goto fail
+goto compiled
+:compile_v3
+call xvhdl -2008 -relax -work xil_defaultlib -log xvhdl.log ^
+    "%S%\MatMul5x5.vhd" ^
+    "%S%\MatMul5x5_IF_IN.vhd" ^
+    "%S%\MatMul5x5_Accumulator.vhd" ^
+    "%S%\matrix_to_ports.vhd" ^
+    "%S%\variants\matrix_partitioner_B_v6.vhd" ^
+    "%S%\steps\5_writer_no_wait\RAM_INTERFACE.vhd" ^
+    "%H%src\toggle2pulse.vhd" ^
+    "%H%src\hw_pkg.vhd" ^
+    "%H%src\bram_tdp_model.vhd" ^
+    "%H%src\axi_ddr_model.vhd" ^
+    "%H%src\tb_rung3_hw.vhd"
+if errorlevel 1 goto fail
+:compiled
 
 if /i "%LAT%"=="whatif" goto whatif
+if /i "%LAT%"=="sweep" goto sweep
 
 echo === 2/3 elaborate (xelab) ===
-call xelab -debug typical -relax -generic_top "LAT=%LAT%" -s rung3_L%LAT% xil_defaultlib.tb_rung3_hw -log xelab_L%LAT%.log
+call xelab -debug typical -relax -generic_top "LAT=%LAT%" -generic_top "WRITER=%WG%" -s rung3_L%LAT% xil_defaultlib.tb_rung3_hw -log xelab_L%LAT%.log
 if errorlevel 1 goto fail
 
 echo === 3/3 simulate (xsim) ===
@@ -86,6 +120,16 @@ if errorlevel 1 goto fail
 call xsim wi_lat2 -R -log xsim_whatif_bram_latency_2.log
 echo.
 echo Done. Reports: %B%\xsim_whatif_*.log
+exit /b 0
+
+:sweep
+for %%L in (5 20 40 100 200) do (
+  call xelab -relax -generic_top "LAT=%%L" -generic_top "N_RUNS=1" -generic_top "WRITER=%WG%" -s sw_L%%L xil_defaultlib.tb_rung3_hw -log xelab_sw_L%%L.log
+  if errorlevel 1 goto fail
+  call xsim sw_L%%L -R -log xsim_L%%L.log
+)
+echo.
+echo Done. Reports: %B%\xsim_L*.log   (PL total per latency: findstr /c:"PL total" xsim_L*.log)
 exit /b 0
 
 :fail

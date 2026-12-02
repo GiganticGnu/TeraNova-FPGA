@@ -75,12 +75,12 @@
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen \\
 \textbf{Student number}  & 4994817 \\
-\textbf{Date}            & 29 October 2026, updated 30 October 2026 \\
+\textbf{Date}            & 29 October 2026, updated 30 October, 12 and 27 November 2026 \\
 \textbf{Platform}        & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
-\textbf{Tools}           & GHDL 4.1.0; Vitis HLS 2025.1.1 (C simulation, C/RTL co-simulation) \\
+\textbf{Tools}           & GHDL 4.1.0; Vivado simulator (XSim) 2025.1.1; Vitis HLS 2025.1.1 (C simulation, C/RTL co-simulation) \\
 \end{tabular}
 \vfill
-{\small All results in this report come from simulation. None of them has been measured on the board yet.\par}
+{\small All results in this report come from simulation. The only board result so far (rung 3, Section~\ref{sec:rung3hw}) is used for comparison.\par}
 \end{titlepage}
 
 \begin{abstract}
@@ -88,6 +88,10 @@
 While the ZCU102 board is not available, I simulated every part of the accelerator that can be simulated without it. This covers the complete programmable-logic (PL) data path, from the block RAMs to the result memory, including the real RTL that Vitis HLS generated for \code{RAM\_INTERFACE}. All 96 simulation runs produce the correct $50\times50$ result: 94 GHDL runs (two data sets, a range of writer speeds and memory latencies, a restart without reset, three partitioner versions) and the two Vitis HLS simulations from 7 October. With realistic memory behaviour, one multiplication takes \textbf{101\,186 clock cycles (1.012\,ms at 100\,MHz)} on the PL. Handshake monitors confirm the main finding of the earlier analysis with exact numbers. The partitioner hands over one block pair every 101 cycles, and 50 of those cycles are wait states that do no work. The multiplier is busy only 5\,000 of 101\,008 cycles (4.95\,\%). The simulation also found one thing the analysis had not: the generated \code{RAM\_INTERFACE} waits for the write response after every 5-element burst. In steady state it needs $85 + 5L$ cycles per output block, where $L$ is the memory's write-response latency. That is harmless today, but it becomes the bottleneck once the partitioner is made faster. I simulated two faster partitioners as the first improvement. Removing the wait states halves the PL run time to 51\,186 cycles. A pipelined version that reads one element per cycle brings it to \textbf{27\,186 cycles (0.272\,ms, 3.7$\times$ faster)}. That version only reaches its speed if the memory confirms a write within 37 cycles; above that, the result writer sets the pace. The CPU side (loading the matrices and reading the result back) cannot be simulated and is left for the board measurement.
 
 \smallskip\noindent\textbf{Update 30 October.} The improvements are now simulated as an \emph{improvement ladder} (Section~\ref{sec:ladder}): every change is added on top of the previous one, in the order in which it will be built, and the whole system is simulated again after each step. Four steps take the PL run time from 101\,186 to \textbf{10\,073 cycles (0.101\,ms, 10.0$\times$)}: the pipelined partitioner (27\,186), a result writer that no longer waits for each write response (27\,071, and insensitive to the memory latency up to about 215 cycles), a partitioner that copies A and B on chip once and reuses them ten times (10\,052), and a burst data path in which the PL reads A and B from the processor's DDR itself (10\,073). The last step hardly changes the PL time; its gain is on the CPU side, which no longer has to write 10\,000 values into block RAMs one at a time. Every step passes all functional tests.
+
+\smallskip\noindent\textbf{Update 12 November.} The whole ladder now also runs in the Vivado simulator (XSim), all five rungs side by side, with cycle counts identical to GHDL (Section~\ref{sec:xsim}). On the board, rung~3 finished in 123\,\textmu s but returned an all-zero result. A new testbench that models the board build of rung~3 (address map, block-design glue, two runs, DDR4 address decoding) shows that the design itself computes the correct result, shows what each possible fault would look like, and gives the time of every stage of one run (Section~\ref{sec:rung3hw}): 120.5\,\textmu s on the PL, of which 25.1\,\textmu s on-chip copy and 94.2\,\textmu s multiply and accumulate, against an estimated 1.5\,ms for the CPU to load the BRAMs and 0.75\,ms to read the result back.
+
+\smallskip\noindent\textbf{Update 27 November.} The board model showed that the result writer still waited for the write responses of every $5\times5$ tile before it accepted the next one, so the PL time grew by about $100\times L$. Rung~5 replaces it by \emph{writer v3}, hand-written RTL with the same ports, which only counts the responses and waits once, at the end of the run (Section~\ref{sec:writerv3}). On the rung-3 board model at the board's latency of about 40 cycles the PL time drops from 120.5 to \textbf{85.8\,\textmu s (1.41$\times$)}, and the accumulator never waits for the writer any more. In the ladder (on top of rung~4) the PL run goes from 10\,073 to \textbf{8\,577 cycles} at $L = 20$ and from 18\,153 to 8\,737 cycles at $L = 100$: the run time is now almost independent of the memory latency, and the PL runs \textbf{11.8$\times$} faster than the baseline. All tests pass, also with 30\,\% random AXI back-pressure and with the outstanding-burst limit reached. The multiplier now sets the pace (one block pair every 6 cycles).
 \end{abstract}
 
 \setcounter{tocdepth}{1}
@@ -426,8 +430,9 @@ After every change the complete PL data path is simulated again with \code{run\_
 2 & Writer with overlapped write responses (\code{writer-fix}) & 27\,071 & 1.00$\times$ & 27\,151 & \pass \\
 3 & Partitioner v6: on-chip copy, 10$\times$ reuse (\code{partitioner-v6}) & 10\,052 & 2.69$\times$ & 18\,052 & \pass \\
 4 & Burst data path via \code{S\_AXI\_HP0} (\code{burst-datapath}) & 10\,073 & 1.00$\times$ & 18\,153 & \pass \\
+5 & Writer v3: no wait per tile (\code{writer-no-wait}) & 8\,577 & 1.17$\times$ & 8\,737 & \pass \\
 \midrule
- & \textbf{Rung 4 against the baseline} & \textbf{10.0$\times$} & & \textbf{5.6$\times$} & \\
+ & \textbf{Rung 5 against the baseline} & \textbf{11.8$\times$} & & \textbf{11.6$\times$} & \\
 \bottomrule
 \end{tabularx}
 \caption{PL run time (start to \code{done}, clock cycles at 100\,MHz) after every rung. Each rung contains all earlier ones. The cycle counts are identical for both data sets and for the second run without reset.}
@@ -437,7 +442,7 @@ After every change the complete PL data path is simulated again with \code{run\_
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/ladder_pl.pdf}
-\caption{PL run time per rung at the nominal and the stress write-response latency. Rung~1 is the only rung whose speed depends strongly on the latency: its writer cannot keep up above $L = 37$. Rung~2 removes that dependence.}
+\caption{PL run time per rung at the nominal and the stress write-response latency. Rung~1's writer cannot keep up above $L = 37$; rung~2 removes that. Rungs 3 and 4 are fast enough for the writer's per-tile wait to show again at $L = 100$; rung~5 removes it.}
 \label{fig:ladder}
 \end{figure}
 
@@ -460,17 +465,183 @@ What the user waits for is the PL run time \emph{plus} the CPU's work to move th
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/ladder_e2e.pdf}
-\caption{Estimated time for one multiplication including the CPU's data movement. Hatched parts are estimates, blue parts are simulated. Rungs 1--3 only shorten the PL part; rung~4 removes most of the CPU part.}
+\caption{Estimated time for one multiplication including the CPU's data movement. Hatched parts are estimates, blue parts are simulated. Rungs 1--3 only shorten the PL part; rung~4 removes most of the CPU part; rung~5 shortens the PL part again.}
 \label{fig:e2e}
 \end{figure}
 
-With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\,ms to 2.4\,ms, because the CPU's 10\,000 BRAM writes and 2\,500 slow reads remain. Rung~4 brings it to about 0.2\,ms, 16$\times$ less than the baseline. That is in the same range as the processor doing the whole multiplication itself, estimated at 0.1--0.2\,ms. Whether the accelerator is actually faster than the processor can therefore only be decided by the board measurement of rung~4.
+With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\,ms to 2.4\,ms, because the CPU's 10\,000 BRAM writes and 2\,500 slow reads remain. Rung~4 brings it to about 0.2\,ms, 16$\times$ less than the baseline, and rung~5 to 183\,\textmu s (17.9$\times$). That is in the same range as the processor doing the whole multiplication itself, estimated at 0.1--0.2\,ms. Whether the accelerator is actually faster than the processor can therefore only be decided by the board measurement of rung~4.
 
-\subsection{What limits rung 4, and what could come next}
+\subsection{Rung 5: a writer that does not wait per tile}
+After rung~4 the writer was the limit again (one block every 74--75 cycles, while the multiplier and accumulator could deliver one every 60). The HLS writer of rung~2 still collected the five write responses of each block before it accepted the next block, so every block paid one full write-response latency. Writer v3 (Section~\ref{sec:writerv3}) only counts the responses and waits for them once, at the end of the run. In the ladder it brings rung~4 from 10\,073 to \textbf{8\,577 cycles} at $L = 20$, and from 18\,153 to \textbf{8\,737 cycles} at $L = 100$ (2.08$\times$). The monitors show why: a block pair now leaves the partitioner every 6 cycles without exception (minimum and maximum interval 6), an output block every 60 cycles, and the accumulator waits 0 cycles for the writer (1\,873 before).
+
+\subsection{What limits rung 5, and what could come next}
 \begin{itemize}[noitemsep]
-  \item \textbf{The writer} (75 cycles per output block in the compute phase): writing C in longer bursts or wider beats would let the compute phase run at the multiplier's pace of 60 cycles per block, about 1\,500 cycles less.
-  \item \textbf{Loading} (2\,529 cycles, a quarter of the run): a second read port, so that A and B are loaded in parallel, would halve it.
-  \item \textbf{The multiplier} (5 busy cycles per block pair): a pipelined multiplier that accepts a new pair every cycle is only worth building after the two points above.
+  \item \textbf{Loading} (2\,529 cycles, 29\,\% of the run): a second read port, so that A and B are loaded in parallel, would halve it.
+  \item \textbf{The multiplier} (5 busy cycles plus one handshake cycle per block pair, 6\,000 cycles in total): it is now the pace-setter. A multiplier that accepts a new pair every cycle would shorten the compute phase up to 6$\times$; this goes together with the move to fixed-point numbers, which changes the multiplier anyway.
+  \item \textbf{The writer} is no longer a limit below $L \approx 190$ cycles (Section~\ref{sec:writerv3}).
+\end{itemize}
+
+% ==================================================================
+\section{The ladder in the Vivado simulator}\label{sec:xsim}
+% ==================================================================
+All results so far came from GHDL. To show them in the tool the tutor uses, the ladder was set up in the Vivado simulator (XSim 2025.1.1, \code{C:\textbackslash PLD\textbackslash sim\textbackslash vivado}). One simulation contains six copies of the PL data path, one per rung (rung~5 added on 27 November), each compiled into its own VHDL library so that the different partitioners and writers can keep their entity names. All six share one 100\,MHz clock and one start pulse, so the wave window shows directly how much sooner each rung finishes. The design RTL is taken unchanged from \code{C:\textbackslash PLD\textbackslash sim}; only the testbench was adapted (ports for clock, reset and start, data from a VHDL package, and a result check inside VHDL: all 2\,500 words of $C$, exactly 100 output blocks, no unexpected reads).
+
+The XSim cycle counts are identical to the GHDL ladder (Table~\ref{tab:xsim}). A run with a deliberately wrong expected value fails, which shows that the checker works. How to run and present it is described in the \emph{Rung Simulation Guide}; the \emph{Vivado Simulation Guide} explains XSim itself.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}clrrc@{}}
+\toprule
+\textbf{Rung} & \textbf{Change} & \textbf{$L = 20$} & \textbf{$L = 100$} & \textbf{Check} \\
+\midrule
+0 & baseline & 101\,186 & 101\,586 & PASS \\
+1 & partitioner v5b & 27\,186 & 58\,576 & PASS \\
+2 & writer fix & 27\,071 & 27\,151 & PASS \\
+3 & partitioner v6 & 10\,052 & 18\,052 & PASS \\
+4 & burst data path & 10\,073 & 18\,153 & PASS \\
+5 & writer v3 (no wait per tile) & 8\,577 & 8\,737 & PASS \\
+\bottomrule
+\end{tabular}
+\caption{PL run time per rung in the six-rung top level (clock cycles from start to \code{done}); identical to the GHDL ladder. Rung~5 was checked with the same VHDL top level in GHDL; the XSim run is in the rung simulation guide.}
+\label{tab:xsim}
+\end{table}
+
+% ==================================================================
+\section{Rung 3 on a model of the board}\label{sec:rung3hw}
+% ==================================================================
+\subsection{Why}
+Rung~3 (branch \code{partitioner-v6}) was built and run on the ZCU102 at \code{-O0}. The PL finished in 123\,\textmu s, but all 2\,500 values of $C$ read back as 0. The ladder testbench had passed, but it simplifies the board in exactly the places that could cause this: it gives \code{RAM\_INTERFACE} the address \code{DDR = 0}, decodes only part of the write address, runs only once and leaves out the block-design glue.
+
+\subsection{The model}
+The testbench \code{tb\_rung3\_hw} (\code{C:\textbackslash PLD\textbackslash sim\textbackslash rung3\_hw}, XSim and GHDL) follows the board build:
+\begin{itemize}[noitemsep]
+  \item \textbf{From the real build:} the RTL of every IP exactly as packaged on \code{partitioner-v6} (partitioner v6, \code{MatMul5x5\_PAR\_IF}, accumulator with \code{NUM\_ACC = 10}, \code{matrix\_to\_ports}, the writer-fix \code{RAM\_INTERFACE}); the block-design wiring (four \code{mult\_gen} on the BRAM addresses, \code{Part0/1} = A high/low, \code{Part3/2} = B high/low, \code{ilconcat}, \code{DDR\_BASEADDRESS = 0x4\_0000\_0000}); the BRAM settings from the \code{.xci} files (8192 $\times$ 32 bit, byte addressing, read latency 1); \code{toggle2pulse}; and two back-to-back runs as in \code{helloworld.c}.
+  \item \textbf{Modelled:} the CPU's access times and the interrupt latency (generics), and SmartConnect plus DDR4 with full 64-bit address decoding (DECERR outside the 512\,MB segment) and a write-response latency \code{LAT}.
+\end{itemize}
+A golden model checks the data at every stage: BRAM $\rightarrow$ partitioner $\rightarrow$ multiplier $\rightarrow$ accumulator $\rightarrow$ AXI address $\rightarrow$ AXI data $\rightarrow$ AXI response $\rightarrow$ $C$ read back. The first stage with errors is where the fault is. Before each run, $C$ is filled with \code{0xDEADBEEFDEADBEEF}, so that ``never written'' and ``written as 0'' can be told apart.
+
+\subsection{Correctness and fault signatures}
+With the real design both runs pass, 2\,500 of 2\,500 values, with 0 errors at every stage, including the real DDR4 address and the 4\,KB burst splits of the HLS adapter. What-if runs give the signature of each possible cause:
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Yllr@{}}
+\toprule
+\textbf{Cause} & \textbf{First wrong stage} & \textbf{$C$ after the run} & \textbf{PL time} \\
+\midrule
+None (real design) & -- & correct & 120.5\,\textmu s \\
+PL reads empty BRAMs (CPU writes do not reach them) & 1 & written as 0 & unchanged \\
+Writer address outside the DDR4 & 7 (DECERR) & never written & shorter \\
+BRAM read latency 2 instead of 1 & 1 (shifted by one) & wrong, not 0 & unchanged \\
+\bottomrule
+\end{tabularx}
+\caption{Fault signatures of the rung-3 board model ($L = 40$).}
+\end{table}
+The application clears $C$ to 0 before each run, so on the board ``written as 0'' and ``never written'' look the same. The run time helps: the PL time grows almost linearly with the write-response latency (Figure~\ref{fig:stages}c), and the measured 123\,\textmu s (including the interrupt) matches about 40 cycles of DDR4 latency. That points to writes that reached the DDR4, i.e.\ the PL computed with $A = B = 0$, and against writes that went nowhere. This is an inference; the board checks in the board guide settle it. The most likely cause is a mismatch between application and bitstream: the Vitis application in \code{C:\textbackslash PLD} is the rung-4 version, which reads $A$ and $B$ from PS DDR instead of writing them into the BRAMs.
+
+\subsection{Time per stage}
+Figure~\ref{fig:stages} and Table~\ref{tab:stages} show one run at $L = 40$. The PL parts are cycle-accurate RTL; the CPU parts use the same estimates as Section~\ref{sec:ladder} (150\,ns per BRAM write, 300\,ns per DDR4 read) until the latency probes are measured on the board.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Stage} & \textbf{Cycles} & \textbf{Time} & \textbf{Source} \\
+\midrule
+CPU writes $A$, $B$ into the BRAMs (10\,000 $\times$ 32 bit) & 150\,000 & 1\,500.00\,\textmu s & model \\
+Start: GPIO $\rightarrow$ \code{toggle2pulse} $\rightarrow$ partitioner & 18 & 0.18\,\textmu s & model + RTL \\
+PL: on-chip copy of $A$, $B$ (2\,500 elements) & 2\,507 & 25.07\,\textmu s & RTL \\
+PL: multiply + accumulate (1\,000 block pairs) & 9\,416 & 94.16\,\textmu s & RTL \\
+PL: last pair $\rightarrow$ last product & 5 & 0.05\,\textmu s & RTL \\
+PL: last product $\rightarrow$ last $C$ block to the writer & 40 & 0.40\,\textmu s & RTL \\
+PL: last $C$ block $\rightarrow$ \code{done} (last write response) & 84 & 0.84\,\textmu s & RTL \\
+\textbf{PL total (start $\rightarrow$ done)} & \textbf{12\,052} & \textbf{120.52\,\textmu s} & RTL \\
+Interrupt latency & 100 & 1.00\,\textmu s & model \\
+CPU reads $C$ back (2\,500 $\times$ 64 bit) & 75\,000 & 750.00\,\textmu s & model \\
+\midrule
+End to end (load + compute + read-back) & 237\,170 & 2\,371.70\,\textmu s & \\
+\bottomrule
+\end{tabular}
+\caption{Time per stage of one rung-3 run at $L = 40$ cycles (10\,ns per cycle).}
+\label{tab:stages}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/rung3_stage_timing.pdf}
+\caption{Rung 3 on the board model. (a) One run, stage by stage. (b) Inside the PL: the write-back overlaps the multiply. (c) PL time against the DDR4 write-response latency, with the board measurement.}
+\label{fig:stages}
+\end{figure}
+
+Inside the PL (12\,056 cycles) the multiplier is busy for 8\,422 cycles, the write-back has bursts in flight for 7\,005 cycles, and for 3\,853 cycles the accumulator holds a finished block that the writer has not yet accepted. \code{RAM\_INTERFACE} still collects the five write responses of every block before it accepts the next one, so the PL time grows by about $100 \times L$ cycles: 86\,\textmu s at $L = 5$, 101 at 20, 121 at 40, 141 at 60 and 181 at 100. A writer that only counts the responses at the end would bring the PL to about 86\,\textmu s at any latency; Section~\ref{sec:writerv3} shows that it does (85.8\,\textmu s). End to end, however, the CPU's single BRAM writes and DDR4 reads take about 95\,\% of the time, which is what rung~4 removes.
+
+% ==================================================================
+\section{Writer v3: no wait per tile}\label{sec:writerv3}
+% ==================================================================
+\subsection{The change}
+\code{RAM\_INTERFACE} receives the finished $5\times5$ blocks of $C$ from the accumulator and writes each one as five AXI bursts of five 64-bit values (a row is split in two bursts if it would cross a 4\,KB boundary). The HLS version of rung~2 already overlapped the five responses of one block, but it still waited for all of them before it took the next block from the accumulator. With a write-response latency of $L$ cycles, every one of the 100 blocks therefore waited about $L$ cycles, while the accumulator held a finished block and stalled the multiplier.
+
+Writer v3 (\code{sim\textbackslash steps\textbackslash 5\_writer\_no\_wait\textbackslash RAM\_INTERFACE.vhd}) is hand-written RTL with exactly the same entity, generics and ports as the RTL that Vitis HLS generated, so it is a drop-in replacement in every testbench and in the block design. Its three AXI channels work independently:
+\begin{itemize}[noitemsep]
+  \item \textbf{AW:} the bursts of the buffered block are requested back to back.
+  \item \textbf{W:} the 25 values follow; a value is only offered once its burst has been requested. As soon as the 25th value is accepted, the block buffer is free and the next block is taken from the accumulator.
+  \item \textbf{B:} \code{BREADY} is always high; responses are only counted. \code{done} rises when the last block has been sent \emph{and} every burst of the run has been acknowledged, so the CPU can never read $C$ before it is in memory.
+\end{itemize}
+A limit of 16 bursts in flight (generic \code{MAX\_OUTSTANDING}; the HLS adapter used 8) protects the interconnect. \code{done} behaves exactly as before (rising edge once per run, low again when the next run starts), so the application does not change. A response other than OKAY is counted in a signal for the wave window; like the HLS writer, v3 does not report it to the CPU. Why hand-written RTL and not HLS: the HLS writer is a free-running function that is called once per block and collects that block's responses before it returns. Moving the wait to the end of the run in HLS would mean restructuring it into one call per matrix with a separate process that collects the responses, and the result would again depend on how the HLS adapter schedules them. The RTL is short, its timing is exactly what was intended, and it can be simulated cycle by cycle without Vitis.
+
+For the board, \code{C:\textbackslash PLD\textbackslash hdl\textbackslash writer\_v3.vhd} contains the same logic with the entity name \code{writer\_v3}, the \code{X\_INTERFACE} attributes that let Vivado recognise \code{m\_axi\_gmem} as one AXI4 master, and plain VHDL-93 (required for a module reference). It was simulated in the board model as well (PASS). \code{scripts\textbackslash 7\_writer\_v3.tcl} replaces the HLS cell \code{RAM\_INTERFACE\_0} by this module reference under the same name and restores every connection and address window.
+
+\subsection{Results on the rung-3 board model}
+The board model of Section~\ref{sec:rung3hw} was run with the old and the new writer and with nothing else changed (partitioner v6, same data, same DDR4 model).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Stage ($L = 40$)} & \textbf{HLS writer} & \textbf{Writer v3} & \textbf{Change} \\
+\midrule
+PL: on-chip copy of $A$, $B$ & 25.07\,\textmu s & 25.07\,\textmu s & -- \\
+PL: multiply + accumulate (1\,000 pairs) & 94.16\,\textmu s & 59.94\,\textmu s & $-$36\,\% \\
+PL: last pair $\rightarrow$ \code{done} & 1.29\,\textmu s & 0.75\,\textmu s & \\
+\textbf{PL total (start $\rightarrow$ done)} & \textbf{120.52\,\textmu s} & \textbf{85.76\,\textmu s} & \textbf{1.41$\times$} \\
+Accumulator waiting for the writer & 3\,853 cycles & 0 cycles & \\
+Multiplier busy & 8\,422 cycles & 5\,000 cycles & \\
+App ``compute'' (GPIO write $\rightarrow$ ISR) & 121.70\,\textmu s & 86.94\,\textmu s & \\
+End to end (with the CPU estimates) & 2\,371.7\,\textmu s & 2\,336.9\,\textmu s & $-$1.5\,\% \\
+\bottomrule
+\end{tabular}
+\caption{One rung-3 run on the board model with the old and the new writer ($L = 40$ cycles, both runs of each simulation identical, 2\,500/2\,500 correct).}
+\label{tab:writerv3}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/writer_v3_compare.pdf}
+\caption{Writer v3 on the rung-3 board model. (a) The phases of one PL run at $L = 40$. (b) PL time against the DDR4 write-response latency.}
+\label{fig:writerv3}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Write-response latency $L$ (cycles)} & \textbf{5} & \textbf{20} & \textbf{40} & \textbf{100} & \textbf{200} \\
+\midrule
+HLS writer (\textmu s) & 85.56 & 100.52 & 120.52 & 180.52 & 280.52 \\
+Writer v3 (\textmu s) & 85.41 & 85.56 & 85.76 & 86.36 & 92.69 \\
+\bottomrule
+\end{tabular}
+\caption{PL time against the write-response latency, rung-3 board model, all runs correct.}
+\label{tab:writerv3sweep}
+\end{table}
+The PL time no longer depends on the latency up to about $L = 190$ cycles. Above that, the limit of 16 bursts in flight is reached (5 bursts per block every 60 cycles), and the writer slows down gracefully: 92.7\,\textmu s at $L = 200$ and 156.7\,\textmu s at $L = 400$, still correct. Only at very short latency, $L = 5$, are both writers equally fast, as expected.
+
+\subsection{Robustness checks}
+\begin{itemize}[noitemsep]
+  \item \textbf{Two runs back to back}, \code{helloworld} data: 2\,500/2\,500 both times, one interrupt per run, 504 bursts per run (500 rows, 4 split at a 4\,KB boundary), 0 protocol warnings from the DDR4 model.
+  \item \textbf{Random AXI back-pressure}: \code{AWREADY} and \code{WREADY} low in 30\,\% of the cycles (new generic \code{STALL\_PCT} of the DDR4 model). Correct, 85.89\,\textmu s; the HLS writer needs 132.10\,\textmu s under the same back-pressure.
+  \item \textbf{Outstanding limit reached} ($L = 400$, two runs): correct, \code{done} only after the last response.
+  \item \textbf{Fault signatures unchanged:} with a wrong writer address all 504 responses are DECERR and $C$ is ``never written''; with empty BRAMs $C$ is ``written as 0''. The diagnosis of Section~\ref{sec:rung3hw} still works.
+  \item \textbf{Ladder} (rung~5 on top of rung~4, \code{tb\_chain\_axi}): \code{helloworld} and random 64-bit data, restart without reset, $L = 20$ and $L = 100$: all PASS.
 \end{itemize}
 
 % ==================================================================
@@ -481,8 +652,10 @@ With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\
   \item The BRAM model reproduces the configured read latency of 1 cycle, not the Xilinx BRAM primitive itself.
   \item The address multipliers (\code{mult\_gen}, constant $\times4$) are not in the testbench; the partitioner addresses the BRAM model directly. They have latency 0 in the design (checked in their \code{.xci} files), so they add no cycles.
   \item The AXI read model of rung~4 returns data at a fixed latency, one beat per cycle; the real HP port shares the DDR controller with the CPU.
-  \item The CPU parts of the end-to-end times in Section~\ref{sec:ladder} are estimates, not simulations.
-  \item Nothing here covers timing closure; that needs the licensed implementation run for every rung.
+  \item The CPU parts of the end-to-end times in Sections~\ref{sec:ladder} and~\ref{sec:rung3hw} are estimates, not simulations.
+  \item The rung-3 board model reproduces the build's wiring and address map, but not the PS itself, the Vitis application or the bitstream that is actually loaded; a mismatch there cannot show up in simulation.
+  \item Nothing here covers timing closure; that needs the licensed implementation run for every rung. Writer v3 selects one of 25 64-bit values per cycle from its block buffer; that is a small multiplexer, but it has not been through synthesis yet.
+  \item Writer v3 is hand-written RTL. Its AXI behaviour was checked against the DDR4 and memory models (address decoding, 4\,KB splits, \code{WLAST}, back-pressure), not against the real SmartConnect; the board run is the final check.
 \end{itemize}
 
 % ==================================================================
@@ -491,6 +664,10 @@ With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\
 Every part of the PL data path was simulated and gives the correct $50\times50$ result in all 96 simulation runs, including with the real HLS-generated result writer, under heavy back-pressure and after a restart without reset. One multiplication takes 101\,186 cycles, or 1.012\,ms at 100\,MHz, and this is the PL compute time the board measurement should reproduce. The handshake monitors show exactly where that time goes: the partitioner needs 101 cycles per block pair, half of them wait states, while the multiplier works 5 of those cycles. The simulation also exposed a limit in the generated \code{RAM\_INTERFACE}, a write-response wait after every row. It costs nothing today. For the first improvement I simulated two faster partitioners; the pipelined one (v5b) brings the PL run to 27\,186 cycles, 3.7$\times$ faster, with all tests passing. It reaches that speed only if the memory confirms a write within 37 cycles, so the writer should be changed next. The remaining unknowns, the CPU's loading and read-back time and the interrupt, can only be answered on the board.
 
 The improvement ladder (30 October) carries this further. Four rungs, each a separate git branch and each passing all tests, bring the PL run from 101\,186 to 10\,073 cycles (10.0$\times$): a pipelined partitioner, a writer with overlapped write responses, a partitioner that copies A and B on chip once, and a burst data path in which the PL reads A and B from the processor's DDR. The last rung matters most for the end-to-end time, because it removes the CPU's 10\,000 single BRAM writes; by estimate it brings one multiplication from about 3.3\,ms to about 0.2\,ms, which is close to what the processor needs on its own. The board measurements of the rungs, in order, will show how much of this holds in hardware.
+
+The update of 12 November adds two things. The ladder now runs in the Vivado simulator with the same cycle counts as GHDL. And a model of the rung-3 board build shows that the design computes the correct result through every stage, so the all-zero result on the board most likely comes from outside the PL design, probably an application that does not match the bitstream. The same model gives the time of every stage: 25\,\textmu s to copy $A$ and $B$ on chip, 94\,\textmu s to multiply and accumulate, and about 2.25\,ms (estimated) for the CPU to move the data in and out.
+
+The update of 27 November implements the next step that the board model pointed to. Writer v3 no longer waits for the write responses of every tile; it counts them and waits only at the end of the run. On the rung-3 board model the PL time drops from 120.5 to 85.8\,\textmu s at the board's latency, exactly as predicted, and it stays at about 86\,\textmu s for any latency up to about 190 cycles. As rung~5 of the ladder it brings the PL run to 8\,577 cycles, 11.8$\times$ faster than the baseline, with all tests passing. The multiplier is now the pace-setter, which makes the planned move to fixed-point numbers, together with a multiplier that accepts a pair every cycle, the natural next rung.
 
 % ==================================================================
 \appendix
@@ -512,6 +689,13 @@ python run_ladder.py                     # all rungs
 python run_ladder.py 3_partitioner_v6    # one rung (others from ladder_results.json)
 python make_ladder_figures.py            # the two ladder figures
 \end{lstlisting}
+The Vivado runs need no licence. In the Vivado Tcl Console:
+\begin{lstlisting}
+source C:/PLD/sim/vivado/create_ladder_project.tcl       # the ladder, six rungs
+source C:/PLD/sim/rung3_hw/create_rung3_project.tcl      # rung-3 board model
+source C:/PLD/sim/rung3_hw/create_writer_v3_project.tcl  # same, with writer v3
+\end{lstlisting}
+Without the GUI, from a Vivado 2025.1.1 Tcl Shell: \code{run\_ladder\_batch.bat [L] [gui]} in \code{sim\textbackslash vivado}, and \code{run\_rung3\_hw.bat [LAT|whatif|sweep] [gui|batch] [v3]} in \code{sim\textbackslash rung3\_hw} (third argument \code{v3} = writer v3). The stage figure is drawn with \code{python make\_stage\_figure.py batch\textbackslash xsim\_L40.log results\textbackslash latency\_sweep.csv}, the writer comparison with \code{python make\_writer\_figure.py results\textbackslash writer\_v3} (logs \code{old\_L*.log} and \code{new\_L*.log}).
 {\sloppy The HLS results are reproduced with \code{build\_ip.bat} and \code{run\_cosim.bat} in \code{C:\textbackslash PLD\textbackslash hls\textbackslash RAM\_INTERFACE} (no licence needed).
 
 \section{Files}
@@ -536,6 +720,15 @@ python make_ladder_figures.py            # the two ladder figures
 \code{ladder.json}, \code{run\_ladder.py} & Definition of the rungs; runs them \\
 \code{ladder\_results.json}, \code{ladder.md} & Results of every rung; summary table \\
 \code{make\_ladder\_figures.py} & Draws the two ladder figures \\
+\code{vivado\textbackslash *} & The ladder in XSim: project and batch scripts, wave view, testbench sources \\
+\code{rung3\_hw\textbackslash src\textbackslash *} & Rung-3 board model: \code{tb\_rung3\_hw}, DDR4/SmartConnect model, BRAM model, \code{toggle2pulse} \\
+\code{rung3\_hw\textbackslash results\textbackslash *} & Logs of the real design and the what-if runs, latency sweep, stage figure \\
+\code{steps\textbackslash 5\_writer\_no\_wait\textbackslash RAM\_INTERFACE.vhd} & Writer v3 (rung 5), drop-in for the HLS \code{RAM\_INTERFACE} \\
+\code{..\textbackslash hdl\textbackslash writer\_v3.vhd} & Same logic for the block design (module reference, VHDL-93) \\
+\code{..\textbackslash scripts\textbackslash 7\_writer\_v3.tcl} & Puts writer v3 into \code{accu\_to\_DDR.bd} (branch \code{writer-no-wait}) \\
+\code{rung3\_hw\textbackslash create\_writer\_v3\_project.tcl} & Board model with writer v3 in the Vivado GUI \\
+\code{rung3\_hw\textbackslash make\_writer\_figure.py} & Draws the writer comparison figure \\
+\code{rung3\_hw\textbackslash results\textbackslash writer\_v3\textbackslash *} & Logs of the writer comparison (old/new, latency sweep, back-pressure, what-if) \\
 \bottomrule
 \end{longtable}
 

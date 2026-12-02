@@ -15,7 +15,7 @@ R = json.load(open(os.path.join(HERE, 'ladder_results.json')))
 C = json.load(open(os.path.join(HERE, 'ladder.json')))
 OUT = os.environ.get('FIG_OUT', os.path.join(HERE, '..', 'report', 'simulation_report', 'figures', ''))
 os.makedirs(OUT, exist_ok=True)
-labels = ['0 Baseline', '1 Partitioner\nv5b', '2 Writer\nfix', '3 Partitioner\nv6', '4 Burst\ndata path']
+labels = ['0 Baseline', '1 Partitioner\nv5b', '2 Writer\nfix', '3 Partitioner\nv6', '4 Burst\ndata path', '5 Writer v3\n(no tile wait)'][:len(R)]
 
 # ---- Figure: PL run time per rung, nominal and stress latency ---------------
 nom = [r['cycles_nominal'] / 100.0 for r in R]
@@ -61,6 +61,6 @@ for i, r in enumerate(R):
 ax.set_yticks(range(len(R))); ax.set_yticklabels([l.replace('\n', ' ') for l in labels][::-1], fontsize=8)
 ax.tick_params(axis='y', length=0); ax.spines['left'].set_visible(False)
 ax.set_xlabel('Time for one 50×50 multiplication (µs)'); ax.set_xlim(0, 3700)
-ax.legend(frameon=False, fontsize=7.5, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=3)
+ax.legend(frameon=False, fontsize=7.5, loc='lower center', bbox_to_anchor=(0.5, 1.0), ncol=2)
 fig.tight_layout(); fig.savefig(OUT + 'ladder_e2e.pdf'); plt.close(fig)
 print('figures written to', OUT)

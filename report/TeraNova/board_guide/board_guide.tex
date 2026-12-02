@@ -89,7 +89,7 @@
 \vspace{2cm}
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen (4994817) \\
-\textbf{Version}         & 30 October 2026 \\
+\textbf{Version}         & 30 October 2026, updated 12 and 27 November 2026 \\
 \textbf{Board}           & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
 \textbf{Tools}           & Vivado / Vitis 2025.1.1, git, PuTTY \\
 \textbf{Repository}      & \code{github.com/GiganticGnu/TeraNova-FPGA}, at \code{C:\bs PLD} \\
@@ -118,9 +118,10 @@ The accelerator is being improved step by step. Every step is one \emph{rung} of
 2 & \code{writer-fix} & Result writer no longer waits for every write response & baseline & 271\,\textmu s \\
 3 & \code{partitioner-v6} & Partitioner copies A and B on chip once, reuses them 10$\times$ & baseline & 101\,\textmu s \\
 4 & \code{burst-datapath} & PL reads A/B from and writes C to the processor's DDR; no BRAMs & burst & 101\,\textmu s \\
+5 & \code{writer-no-wait} & Result writer no longer waits after every tile, only at the end (writer v3) & burst & 86\,\textmu s \\
 \bottomrule
 \end{tabularx}
-\caption{The five rungs. ``PL time'' is the simulated start-to-\code{done} time at 100\,MHz for the nominal memory latency (Section~\ref{sec:expected} gives the full expected range). The application is already the right one on every branch.}
+\caption{The six rungs. ``PL time'' is the simulated start-to-\code{done} time at 100\,MHz for the nominal memory latency (Section~\ref{sec:expected} gives the full expected range). The application is already the right one on every branch.}
 \label{tab:rungs}
 \end{table}
 
@@ -236,6 +237,7 @@ git switch partitioner-v5b    # rung 1
 git switch writer-fix         # rung 2
 git switch partitioner-v6     # rung 3
 git switch burst-datapath     # rung 4
+git switch writer-no-wait     # rung 5
 git pull                      # then: get the latest commit of that branch
 git log -1 --oneline          # check the commit (table below)
 \end{lstlisting}
@@ -251,9 +253,10 @@ git log -1 --oneline          # check the commit (table below)
   2 & \code{writer-fix} & \code{70ba245} & Writer fix: explicit bursts \\
   3 & \code{partitioner-v6} & \code{b056560} & Partitioner v6: on-chip copy \\
   4 & \code{burst-datapath} & \code{b99091c} & Rung 4: burst data path \\
+  5 & \code{writer-no-wait} & (new) & Rung 5: writer v3 (see below) \\
   \bottomrule
   \end{tabularx}\par}
-  \item \textbf{Open the project.} Start Vivado \textbf{2025.1.1} and open \pld{S7\_integration\bs S7\_integration.xpr}. The many \code{[Board 49-26]} warnings and the ``generated file not found \ldots\ regenerate'' warnings are normal. \menu{Reports $\rightarrow$ Report IP Status}: nothing may be locked. (On rung~4 the partitioner is \code{partitioner\_v7\_0}, an RTL module; that is correct.)
+  \item \textbf{Open the project.} Start Vivado \textbf{2025.1.1} and open \pld{S7\_integration\bs S7\_integration.xpr}. The many \code{[Board 49-26]} warnings and the ``generated file not found \ldots\ regenerate'' warnings are normal. \menu{Reports $\rightarrow$ Report IP Status}: nothing may be locked. (On rungs~4 and 5 the partitioner is \code{partitioner\_v7\_0}, an RTL module; on rung~5 \code{RAM\_INTERFACE\_0} is an RTL module too (\code{writer\_v3}). That is correct.)
   \item \textbf{Build.} In the Tcl Console:
 \begin{lstlisting}
 source C:/PLD/scripts/3_build_and_export.tcl
@@ -278,6 +281,26 @@ git status                # must be clean again
 \end{lstlisting}
   Put the real rung number and WNS in the message.
 \end{enumerate}
+\subsection*{Rung 5: putting writer v3 into the design (once, no licence)}
+Rung~5 is the only rung whose block-design change has not been made yet. Do this once, on a PC with Vivado 2025.1.1 (no licence needed), before the first build of rung~5:
+\begin{lstlisting}
+cd /c/PLD
+git switch burst-datapath && git pull
+git switch -c writer-no-wait          # new branch on top of rung 4
+\end{lstlisting}
+Open \pld{S7\_integration\bs S7\_integration.xpr} and run in the Tcl Console:
+\begin{lstlisting}
+source C:/PLD/scripts/7_writer_v3.tcl
+\end{lstlisting}
+The script prints every connection of the old \code{RAM\_INTERFACE\_0}, replaces the cell by the RTL module \code{writer\_v3} under the same name, connects everything again and gives it the same address window (rung~4: \code{HP0\_DDR\_HIGH}). Check that the printed address is the same before and after, and that \code{validate\_bd\_design} shows no errors or critical warnings. If the script stops with an error, close the block design \emph{without saving}: nothing on disk has changed. Then close Vivado and commit:
+\begin{lstlisting}
+git add hdl/writer_v3.vhd S7_integration
+git commit -m "Rung 5: writer v3 (no wait per tile)"
+git push -u origin writer-no-wait
+git restore .
+\end{lstlisting}
+The application does not change: rung~5 uses the burst application of rung~4.
+
 \tip{The \code{.xsa} is tracked by git. Committing it to the rung's own branch makes the build available to everyone: phases B and C can then be done on any PC, without the licence and without copying files by hand. The other files the build touches (the project file, IP state) are not needed and are restored, so that the next \code{git switch} works.}
 
 \important{If \code{git status} is not clean before you start, or \code{git switch} says ``Your local changes \ldots\ would be overwritten'', do \emph{not} force anything. Changes left over from a build are thrown away with \code{git restore .}; anything else, ask first.}
@@ -295,7 +318,7 @@ git pull
 git log -1 --oneline -- S7_integration/interrupt_rerun.xsa
 \end{lstlisting}
   The last command must show \textbf{``Build of rung $N$''} for \emph{this} rung. If it shows \code{2e936e3 Baseline: restored working build}, this branch has not been built yet: the \code{.xsa} is still the previous group's file. Do not continue with that file.
-  \item \textbf{Check the application.} Open \pld{S7\_integration\_vit\bs interrupt\_rerun\_test\bs src\bs helloworld.c}. Line~3 must say \code{BASELINE MEASUREMENT VERSION} for rungs 0--3, or \code{LADDER STEP 4: BURST DATA PATH} for rung~4. (This is already so on every branch.)
+  \item \textbf{Check the application.} Open \pld{S7\_integration\_vit\bs interrupt\_rerun\_test\bs src\bs helloworld.c}. Line~3 must say \code{BASELINE MEASUREMENT VERSION} for rungs 0--3, or \code{LADDER STEP 4: BURST DATA PATH} for rungs~4 and 5. (This is already so on every branch.)
   \item \textbf{Open the workspace.} Start Vitis \textbf{2025.1.1} $\rightarrow$ \menu{Open Workspace} $\rightarrow$ \pld{S7\_integration\_vit}.
   \item \textbf{Update the platform.} In the \menu{Vitis Components} view, open \code{interrupt\_rerun\_plat} $\rightarrow$ \menu{Settings} $\rightarrow$ \code{vitis-comp.json}. Next to the hardware specification, choose \menu{Switch XSA} (update hardware specification) and select \pld{S7\_integration\bs interrupt\_rerun.xsa}. Confirm. Then, with \code{interrupt\_rerun\_plat} selected in the \menu{Flow} panel, click \menu{Build}. It must end without errors.
   \tip{The platform keeps its own copy of the hardware description and generates the drivers and \code{xparameters.h} from it. Without this step the application is built for the hardware of another rung. Rung~4, for example, has no BRAM controllers and a new HP0 port.}
@@ -351,8 +374,8 @@ ALL RUNS PASSED
   \item \textbf{read-back}: the CPU reading the 2\,500 results from the PL DDR4.
 \end{itemize}
 
-\subsection{Output of the burst application (rung 4)}
-Rung~4 prints the same blocks without the latency probes, plus:
+\subsection{Output of the burst application (rungs 4 and 5)}
+Rungs~4 and 5 print the same blocks without the latency probes, plus:
 \begin{lstlisting}
 Buffers in PS DDR: A 0x800000000  B 0x800005000  C 0x80000a000
 Buffer check: CPU can write, flush, invalidate and read A, B and C (ok)
@@ -374,6 +397,7 @@ CSV,burst,1,<flush A+B ns>,<invalidate C ns>,<read C ns>
 2 & 271--272\,\textmu s & compute equal to or lower than rung~1 & Compute no longer depends on the memory latency. \\
 3 & 101--181\,\textmu s & compute lower again; load and read-back unchanged & -- \\
 4 & 101--182\,\textmu s & compute about equal; load and read-back far lower & \code{Buffer check \ldots\ (ok)}; the \code{CSV,burst} lines. \\
+5 & 86--87\,\textmu s & compute lower than rung~4; load and read-back unchanged & Compute should hardly differ between runs and no longer depend on the memory latency. \\
 \bottomrule
 \end{tabularx}
 \caption{Expected compute time per rung. The lower value is the simulation at a memory latency of 20 cycles (200\,ns), the upper at 100 cycles (1\,\textmu s). The measured compute time also contains the start signal and the interrupt, so it can be a microsecond or two higher. Load and read-back are not simulated; they are what the board measurement is for.}
@@ -400,6 +424,7 @@ Copy the averages from the \code{Summary} block of the first run of the program 
 2 & & & & & & & & \\
 3 & & & & & & & & \\
 4 & & & & & & & & \\
+5 & & & & & & & & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -425,6 +450,7 @@ Vitis: no target / JTAG error & Cable not in \code{J2}, board off, \code{SW6} no
 \code{no done after \ldots\ us} & The PL did not finish. Most likely a bitstream or platform of another rung: repeat Phase~B with the date check. On rung~4 the HP0 port must be in the hardware (rung-4 build). \\
 \code{done detected by: interrupt 0, GPIO poll 10} & The PL works, but the interrupt does not arrive. The compute time is still valid to about 1\,\textmu s. Note it in the result sheet. \\
 \code{FAILED} with mismatches & Wrong results. Note the first mismatches from the log. On rung~4 a cache problem is the first suspect; the start-up buffer check must say \code{ok}. \\
+\code{FAILED}, every value of $C$ is 0 (rungs 0--3) & Seen on rung~3 (123\,\textmu s, all zeros). In simulation the design is correct, so check from outside in (Section~\ref{sec:zeros}). \\
 \code{Buffer check FAILED} (rung 4) & The CPU cannot use DDR high (\code{0x8\_0000\_0000}). Make sure the platform was built from the rung-4 \code{.xsa}. \\
 Application build fails on \code{xbram.h} (rung 4) & \code{bram\_write.c} is still in the application: check that you are on \code{burst-datapath} and that \code{helloworld.c} is the burst version. \\
 WNS $< 0$ in Phase A & Timing not met at 100\,MHz: do not measure this rung; report it with \code{timing.txt}. \\
@@ -433,6 +459,19 @@ All IPs locked when opening the project & Vivado 2025.1 instead of 2025.1.1. Clo
 \code{git switch} refuses (local changes) & Leftovers of a build or platform update: \code{git restore .} (and \code{git clean -fd S7\_integration\_vit/interrupt\_rerun\_plat}), then switch again. \\
 \bottomrule
 \end{longtable}
+
+\subsection{All values of $C$ are 0}\label{sec:zeros}
+The board model of rung~3 (\pld{sim\bs rung3\_hw}, see the simulation report) computes the correct result through every stage, so the cause is almost certainly outside the PL design. Work through these checks in order; each one is quick.
+\begin{enumerate}
+  \item \textbf{Application and bitstream of the same rung.} The Vitis application in \pld{} may still be the \textbf{rung-4} version, which reads $A$ and $B$ from PS DDR and writes $C$ to \code{0x8\_0000\_A000}. On rung~0--3 hardware that gives exactly an all-zero result. Check that \code{helloworld.c} comes from the branch you are measuring (\code{git status}, \code{git log -1 -- S7\_integration\_vit}) and that \code{\_ide\bs bitstream\bs *.bit} has the date of that rung's build.
+  \item \textbf{Tell ``written as 0'' from ``never written''.} The application clears $C$ to 0 before every run, which hides the difference. In \code{run\_once()} fill $C$ with \code{0xDEADBEEFDEADBEEF} instead of 0 and run again.
+  \begin{itemize}[noitemsep]
+    \item $C$ is still \code{DEADBEEF\ldots}: the writes did not land (wrong \code{DDR} address or another bitstream). The PL time would then also be shorter than simulated.
+    \item $C$ is 0: the PL computed with $A = B = 0$, i.e.\ it read empty BRAMs. Go to step~3.
+  \end{itemize}
+  \item \textbf{Look at the BRAM outputs with the ILA} that is already in the design: probes 2--5 are the BRAM \code{doutb} ports, 7 and 8 the BRAM addresses. Trigger on the start pulse (probe~1). During the first 2\,500 cycles the $A$ and $B$ values must count up 1, 2, 3, \ldots. If they are 0, the CPU's BRAM writes do not reach the BRAMs that the PL reads.
+\end{enumerate}
+\tip{The measured 123\,\textmu s matches the simulated PL time at about 40 cycles of DDR4 write latency, which suggests that the writes did reach the DDR4 (case ``$C$ is 0'').}
 
 % ==================================================================
 \section{Board-day checklist}

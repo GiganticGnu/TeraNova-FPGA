@@ -60,6 +60,22 @@ That is why the PL time grows by 100 x LAT: 86 µs at LAT 5, 101 at 20, 121 at 4
 The next improvement for the PL is therefore the writer: do not wait for responses per block, only count them at the end (expected about 86 µs, whatever the latency).
 End to end, the CPU's single BRAM writes and DDR4 reads dominate. Rung 4 (burst data path) targets exactly that.
 
+## Writer v3 (27 Nov 2026): no wait per tile
+The next PL step from Result 2 is done: `sim\steps\5_writer_no_wait\RAM_INTERFACE.vhd` (hand-written RTL, same ports as the HLS writer) only **counts** the write responses and waits once, at the end of the run (`done` after the last response). Same model, only the writer swapped (`results\writer_v3\`):
+
+| | HLS writer fix | writer v3 |
+|---|---:|---:|
+| PL total at LAT 40 | 120.52 µs | **85.76 µs** (1.41×) |
+| multiply + accumulate | 94.16 µs | 59.94 µs |
+| accumulator waiting for the writer | 3 853 cyc | 0 cyc |
+| PL total at LAT 5 / 20 / 100 / 200 | 85.6 / 100.5 / 180.5 / 280.5 µs | 85.4 / 85.6 / 86.4 / 92.7 µs |
+| 30 % random AXI back-pressure (LAT 40) | 132.10 µs | 85.89 µs |
+
+All runs correct (2 runs back to back, 504 bursts, 0 protocol warnings); also at LAT 400 (limit of 16 bursts in flight reached: 156.7 µs, correct) and the what-if signatures are unchanged.
+Run it: `source C:/PLD/sim/rung3_hw/create_writer_v3_project.tcl` (GUI), or `run_rung3_hw.bat 40 batch v3` / `run_rung3_hw.bat 40 gui v3` / `run_rung3_hw.bat sweep v3` (output in `batch_v3`).
+Figure: `python make_writer_figure.py results\writer_v3`. New generics: `STALL_PCT` (random AWREADY/WREADY back-pressure in % of cycles), `WRITER` (report title only).
+Board version: `C:\PLD\hdl\writer_v3.vhd` + `C:\PLD\scripts\7_writer_v3.tcl` (branch `writer-no-wait`, see the board guide).
+
 ## How to run
 * **Vivado GUI (easiest):** in the Tcl Console on the start page: `source C:/PLD/sim/rung3_hw/create_rung3_project.tcl`. This creates the project, runs the simulation and opens the wave view.
 * Vivado without the GUI: in a "Vivado 2025.1.1 Tcl Shell" (not the Tcl Console inside Vivado), run `C:\PLD\sim\rung3_hw\run_rung3_hw.bat` (report in `batch\xsim_L40.log`).

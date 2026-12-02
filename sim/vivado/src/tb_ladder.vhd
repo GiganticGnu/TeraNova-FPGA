@@ -2,15 +2,16 @@
 -- tb_ladder  --  the whole TeraNova improvement ladder in ONE Vivado simulation
 -- TeraNova FPGA project, Kai Janssen, Nov 2026.
 --
--- Five copies of the PL data path, one per rung, run side by side on the same
+-- Six copies of the PL data path, one per rung, run side by side on the same
 -- 100 MHz clock and receive the same start pulse at the same moment:
 --   r0  rung 0  baseline (restored design)            library rung0
 --   r1  rung 1  partitioner v5b, pipelined fetch       library rung1
 --   r2  rung 2  writer fix, overlapped write responses library rung2
 --   r3  rung 3  partitioner v6, on-chip copy + reuse   library rung3
 --   r4  rung 4  burst data path (PL reads A/B itself)  library rung4
+--   r5  rung 5  writer v3, no wait per tile            library rung5
 -- Each rung library holds that rung's own RTL (see create_ladder_project.tcl),
--- so the five partitioners and the two RAM_INTERFACE versions can all have
+-- so the five partitioners and the three RAM_INTERFACE versions can all have
 -- the same entity names.
 --
 -- In the wave window the 'busy' signal of every rung is high exactly as long
@@ -18,7 +19,8 @@
 -- improvements directly. At the end the Tcl console shows a summary table.
 --
 -- Generic LAT = AXI memory latency in cycles (20 = nominal, 100 = stress).
--- With LAT = 100 the effect of rung 2 (writer fix) becomes visible.
+-- With LAT = 100 the effect of rung 2 (writer fix) becomes visible, and
+-- rung 5 (writer v3) is then twice as fast as rung 4.
 -- =============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
@@ -26,14 +28,14 @@ use ieee.numeric_std.all;
 use std.textio.all;
 library tn_common;
 use tn_common.tn_pkg.all;
-library rung0, rung1, rung2, rung3, rung4;
+library rung0, rung1, rung2, rung3, rung4, rung5;
 
 entity tb_ladder is
   generic (LAT : integer := 20);
 end entity;
 
 architecture sim of tb_ladder is
-  constant NR : integer := 5;
+  constant NR : integer := 6;
   type sl_arr  is array (0 to NR-1) of std_logic;
   type int_arr is array (0 to NR-1) of integer;
   type str_arr is array (0 to NR-1) of string(1 to 34);
@@ -42,7 +44,8 @@ architecture sim of tb_ladder is
     "rung 1  partitioner v5b           ",
     "rung 2  writer fix                ",
     "rung 3  partitioner v6 (reuse)    ",
-    "rung 4  burst data path           ");
+    "rung 4  burst data path           ",
+    "rung 5  writer v3 (no tile wait)  ");
 
   signal clk      : std_logic := '0';
   signal rst      : std_logic := '1';
@@ -84,6 +87,10 @@ begin
     port map (clk => clk, rst => rst, start => start, busy => busy(4), done_o => done(4),
               pl_cycles => cycles(4), mult_busy => mult_busy(4), blocks => blocks(4),
               t_done_ns => t_done(4), checked => checked(4), errors => errors(4));
+  r5 : entity rung5.rung_core generic map (B_LATENCY => LAT)
+    port map (clk => clk, rst => rst, start => start, busy => busy(5), done_o => done(5),
+              pl_cycles => cycles(5), mult_busy => mult_busy(5), blocks => blocks(5),
+              t_done_ns => t_done(5), checked => checked(5), errors => errors(5));
 
   -- reset and start: same timing as tb_chain_rtl
   process
@@ -107,7 +114,7 @@ begin
     rst <= '0';
     wait for 50 ns;
     wait until rising_edge(clk);
-    start <= '1';                                  -- one start pulse for all five rungs
+    start <= '1';                                  -- one start pulse for all six rungs
     wait until rising_edge(clk);
     start <= '0';
 

@@ -9,6 +9,7 @@ PL: cycles from start to done at 100 MHz, real RTL of every block, AXI memory la
 | 2_writer_fix | Writer: overlapped write responses | branch writer-fix | 27071 (0.271 ms) | -115 (1.00×) | 27151 | PASS |
 | 3_partitioner_v6 | Partitioner v6: on-chip copy, 10x reuse | branch partitioner-v6 | 10052 (0.101 ms) | -17019 (2.69×) | 18052 | PASS |
 | 4_burst_datapath | Burst data path: PL reads A/B and writes C in PS DDR | branch burst-datapath | 10073 (0.101 ms) | +21 (1.00×) | 18153 | PASS |
+| 5_writer_no_wait | Writer v3: no wait per tile (responses only counted) | branch writer-no-wait | 8577 (0.086 ms) | -1496 (1.17×) | 8737 | PASS |
 
 **Estimated end-to-end time** (CPU load + PL at L=20 + CPU read-back) — CPU parts are ESTIMATES until measured on the board
 
@@ -19,3 +20,4 @@ PL: cycles from start to done at 100 MHz, real RTL of every block, AXI memory la
 | 2_writer_fix | single | 1500 | 271 | 750 | 2521 | 1.00× | 1.29× |
 | 3_partitioner_v6 | single | 1500 | 101 | 750 | 2351 | 1.07× | 1.39× |
 | 4_burst_datapath | burst | 31 | 101 | 66 | 198 | 11.90× | 16.51× |
+| 5_writer_no_wait | burst | 31 | 86 | 66 | 183 | 1.08× | 17.86× |

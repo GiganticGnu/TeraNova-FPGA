@@ -16,17 +16,21 @@
 --   * backdoor: 'fill' writes FILL_VAL into all of C (poison before a run),
 --     rd_addr/rd_data reads C (the CPU read-back).
 -- Write response latency B_LATENCY cycles after WLAST (DDR4 + SmartConnect).
+-- STALL_PCT > 0 (27 Nov 2026): random AWREADY/WREADY back-pressure, to test
+-- that a writer keeps AWADDR/WDATA stable until the handshake.
 -- =============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
+use ieee.math_real.all;
 
 entity axi_ddr_model is
   generic (
     B_LATENCY : integer := 40;
     SEG_BASE  : unsigned(63 downto 0) := x"0000000400000000";
     SEG_BYTES : unsigned(63 downto 0) := x"0000000020000000";   -- 512 MB
-    C_WORDS   : integer := 2500);
+    C_WORDS   : integer := 2500;
+    STALL_PCT : integer := 0);    -- % of cycles with AWREADY/WREADY low (random back-pressure test)
   port (
     clk, rst : in std_logic;
     awvalid : in std_logic; awready : out std_logic;
@@ -73,6 +77,9 @@ begin
     variable a : unsigned(63 downto 0);
     variable w : std_logic_vector(63 downto 0);
     variable idx : integer;
+    variable sd1, sd2 : positive := 7;
+    variable rnd : real;
+    variable st_aw, st_w : boolean := false;
   begin
     if rising_edge(clk) then
       cyc := cyc + 1;
@@ -149,8 +156,13 @@ begin
       end if;
       bvalid <= bv;
       if bq_n > 0 and bq_err(0) = '1' then bresp <= "11"; else bresp <= "00"; end if;
-      if rst = '0' and aq_n < 16 then awready_i <= '1'; else awready_i <= '0'; end if;
-      if rst = '1' or aq_n = 0 then wready_i <= '0'; else wready_i <= '1'; end if;
+      st_aw := false; st_w := false;
+      if STALL_PCT > 0 then
+        uniform(sd1, sd2, rnd); st_aw := rnd * 100.0 < real(STALL_PCT);
+        uniform(sd1, sd2, rnd); st_w  := rnd * 100.0 < real(STALL_PCT);
+      end if;
+      if rst = '0' and aq_n < 16 and not st_aw then awready_i <= '1'; else awready_i <= '0'; end if;
+      if rst = '1' or aq_n = 0 or st_w then wready_i <= '0'; else wready_i <= '1'; end if;
       if fill = '1' then
         for k in 0 to 4095 loop mem(k) := fill_val; end loop;
       end if;

@@ -1,0 +1,140 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black, citecolor=blue!50!black}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small TeraNova -- FPGA Acceleration}
+\rhead{\small Sparsity note -- K.~Janssen (4994817)}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries Zero Values and Sparse Matrix Multiplication\par}
+\vspace{0.2cm}
+{\large Follow-up of the Midterm Design Review feedback\par}
+\vspace{0.3cm}
+{\small Kai Janssen (4994817) \quad$\cdot$\quad 27 November 2026 \quad$\cdot$\quad research only, nothing implemented\par}
+\end{center}
+\vspace{0.3cm}
+
+% ==================================================================
+\section{The feedback}
+% ==================================================================
+At the Midterm Design Review two related points came up:
+\begin{enumerate}[noitemsep]
+  \item \textbf{Check whether many matrix values are 0.} A product with a zero operand is known to be 0, so it does not have to be computed.
+  \item \textbf{People use sparse matrix multiplication} and report speed-ups of orders of magnitude.
+\end{enumerate}
+I took ``parsed'' in the feedback to mean \emph{sparse} matrix multiplication: that is the established technique that skips zeros and is known for very large speed-ups. If the reviewers meant something else (for example a fast algorithm such as Strassen's, which saves about one multiplication in eight per level of recursion), this note does not cover it and I should ask.
+
+\textbf{Short answer.} Both points are the same idea at two scales. Whether either helps depends entirely on the real matrices, which we have not seen yet: the test data so far ($A_{ij} = 50i + j + 1$) contains no zeros at all. In our current accelerator, skipping zeros can only pay off if whole $5\times5$ tiles are zero, and even then the PL gain is limited to about $1.6\times$. The ``orders of magnitude'' of sparse methods come from large, very sparse matrices. The first step is therefore to measure the real data (Section~\ref{sec:next}).
+
+% ==================================================================
+\section{Zero values in our accelerator}
+% ==================================================================
+\subsection{Single zero values: no time to gain}
+The multiplier (\code{MatMul5x5}) computes all 125 products of a block pair at the same time: $C_{ij} = \sum_k A_{ik}B_{kj}$ for all $i, j$ in one compute cycle. A zero inside a block does not make that cycle shorter. Detecting single zeros could at most save power by not toggling a multiplier, not time. To save time, a whole step of work has to disappear.
+
+\subsection{Whole zero tiles: skip a block pair}
+The smallest unit of work the accelerator schedules is a block pair: one $5\times5$ tile of $A$ times one $5\times5$ tile of $B$. If either tile is entirely zero, its product is zero and the pair can be skipped. The detection costs almost nothing: partitioner v6/v7 already copies every element on chip once, so it could OR the 25 elements of each tile together during that copy and keep one ``non-zero'' bit per tile (100 bits per matrix).
+
+How much it could save follows from the rung-5 cycle budget (8\,577 cycles at $L = 20$): loading $A$ and $B$ takes 2\,529 cycles, the 1\,000 block pairs take 6 cycles each (6\,000), and the end of the run about 50. If a fraction $z$ of the pairs can be skipped:
+\begin{equation*}
+T(z) \approx 8\,577 - 6\,000\,z \ \text{cycles}, \qquad \text{but not below} \approx 2\,529 + 2\,500 \approx 5\,000,
+\end{equation*}
+because the 2\,500 values of $C$ still have to be written, one per cycle (zeros included, unless $C$ is cleared in advance and zero tiles are not written). This is an estimate from the simulated cycle counts, not a simulation.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Fraction of block pairs with a zero tile} & \textbf{0\,\%} & \textbf{20\,\%} & \textbf{50\,\%} & \textbf{100\,\%} \\
+\midrule
+PL run time (cycles, estimate) & 8\,577 & 7\,377 & 5\,577 & $\approx$5\,000 \\
+PL speed-up & 1.00$\times$ & 1.16$\times$ & 1.54$\times$ & $\approx$1.7$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Estimated effect of skipping block pairs with an all-zero tile, rung 5, $L = 20$.}
+\end{table}
+For the whole system the effect is smaller still: in the rung-5 estimate the PL is 86 of 183\,\textmu s; the rest is the CPU moving data, which zero-skipping does not touch.
+
+There is also a trap in this kind of change. Skipping work changes the timing of every handshake downstream. A recent FPGA paper describes a PYNQ-Z2 accelerator that became slower after zero-skipping was added: at 50\,\% sparsity a full image took 2.7$\times$ longer than with dense input, because the accumulation stage could not keep up~\cite{skiplane}. In our design the accumulator expects exactly 10 products per output tile, so a skip would have to be signalled to it explicitly.
+
+% ==================================================================
+\section{Sparse matrix multiplication}
+% ==================================================================
+\subsection{What it is}
+A sparse matrix stores only its non-zero values plus their positions, for example in CSR (compressed sparse row), CSC or COO format. A sparse multiplication then only does work for non-zero values, so its cost scales with the number of non-zeros instead of with $n^3$. For matrices with millions of rows and a few non-zeros per row (graphs, finite-element meshes, pruned neural networks), that is where speed-ups of orders of magnitude come from.
+
+\subsection{Why it is not automatically faster}
+The price is indirect, irregular memory access: every value comes with an index that has to be looked up. Sparse formats save memory by leaving out the zeros, but they cause indirect and therefore irregular memory accesses~\cite{gustavson}. Rough guidance from a GPU library: above about 10\,\% density, the dense multiplication usually wins, because the irregular access pattern does not pay for itself~\cite{mlx}. Another study found that, with the CSR format, sparse multiplication can be slower than the dense one even when most weights have been pruned~\cite{fixed2fixed}.
+
+On FPGAs, dedicated sparse accelerators are a research field of their own. Sextans, a general-purpose sparse-times-dense accelerator on an HBM FPGA, reached a 2.50$\times$ geometric-mean speed-up over an NVIDIA K80 GPU~\cite{sextans}. A sparse-sparse accelerator on a Zynq UltraScale+ board (ZCU106, close to our ZCU102) gained 1.75$\times$ on average over its own baseline~\cite{gustavson}. These are good results, but they are factors, not orders of magnitude, and they need a completely different architecture: index decoding, load balancing between processing elements, and caches for random access.
+
+For our problem size the overheads weigh even more. A $50\times50$ matrix has only 2\,500 values; $C$ needs 125\,000 multiply-adds in total, which the PL already does in about 60\,\textmu s. Index handling would add work per value, and the CPU's data movement remains.
+
+% ==================================================================
+\section{Will TeraNova's matrices be sparse?}
+% ==================================================================
+The group generates its data with RCWA (rigorous coupled-wave analysis). From the RCWA literature, the matrices involved have a mix of structures:
+\begin{itemize}[noitemsep]
+  \item \textbf{Convolution (Toeplitz) matrices} of the Fourier coefficients of the permittivity. For a grating with a 50\,\% duty cycle, all even Fourier orders except 0 vanish~\cite{xray}. The Toeplitz matrix then has zeros in a checkerboard pattern: about half the elements are zero, but every $5\times5$ tile still contains non-zeros. So tile-skipping (Section~2.2) would gain nothing there, even though half of the values are 0. Other duty cycles give no exact zeros.
+  \item \textbf{Diagonal matrices}, such as $K_x$, whose diagonal holds $k_{x0} + mG$ for the harmonics $m = -N..N$~\cite{oxiphoton}. Multiplying by a diagonal matrix is a scaling of rows or columns ($n^2$ operations instead of $n^3$). That is a gain of a factor $n$, but it comes from knowing the structure in advance, not from checking values for zero.
+  \item \textbf{Block-diagonal matrices} appear in some formulations, for example when several grating lines are combined~\cite{asml}. Again the zero blocks are known from the structure.
+  \item \textbf{Eigenvector and scattering matrices} are in general dense. In RCWA, the repeated solution of large eigensystems takes over 50\,\% of the simulation time~\cite{ieeeaccess}.
+\end{itemize}
+The machine-learning track is a different case: if a neural network is pruned, many weights become exactly zero. That is the setting of most of the zero-skipping FPGA work, for example a structured-sparse CNN accelerator that skips the multiply-accumulate cycles of zero weights~\cite{cnnsparse}.
+
+% ==================================================================
+\section{Recommended next steps}\label{sec:next}
+% ==================================================================
+\begin{enumerate}
+  \item \textbf{Measure before designing.} Get a representative set of the matrices that would actually be multiplied (from TeraNova, or from the group's RCWA data generation) and count, per matrix: the fraction of zero elements; the fraction of all-zero $5\times5$ tiles; and whether it is diagonal, banded, block-diagonal or Toeplitz. Also check whether values are exactly zero or only small: after fixed-point conversion, small values can become exactly zero.
+  \item \textbf{Decide from the numbers:}
+  \begin{itemize}[noitemsep]
+    \item many all-zero tiles $\rightarrow$ tile-skipping in the partitioner and an explicit ``skip'' to the accumulator (a contained change; simulate it as its own rung);
+    \item known diagonal or block-diagonal operands $\rightarrow$ do not multiply them as dense matrices at all (scaling, or only the non-zero blocks);
+    \item large matrices with a density of a few percent $\rightarrow$ only then a real sparse format and a sparse accelerator, a redesign rather than a rung;
+    \item dense data $\rightarrow$ stay with the dense accelerator and continue with fixed-point numbers and a multiplier that accepts a pair every cycle, which is the current bottleneck.
+  \end{itemize}
+  \item \textbf{Report it either way.} A measured ``our matrices are dense, so sparse methods do not apply'' is a valid answer to the review, and stronger than not having looked.
+\end{enumerate}
+
+\begin{thebibliography}{9}\small
+\bibitem{skiplane} \emph{SkipLane: Write-Once, Conflict-Free Accumulation for Zero-Skipping CNN Engines on FPGAs}, arXiv:2611.14495. \url{https://arxiv.org/pdf/2611.14495}
+\bibitem{gustavson} S.~Li, S.~Huai, W.~Liu, \emph{An Efficient Gustavson-based Sparse Matrix-matrix Multiplication Accelerator on Embedded FPGAs}, NTU. \url{https://dr.ntu.edu.sg/server/api/core/bitstreams/53192488-723e-4a7c-83c7-816e6f3a620f/content}
+\bibitem{mlx} MLX-sparse documentation, \emph{Performance guide}. \url{https://mlx-sparse.readthedocs.io/en/latest/performance.html}
+\bibitem{fixed2fixed} \emph{Encoding Weights of Irregular Sparsity for Fixed-to-Fixed Model Compression}, arXiv:2105.01869, appendix B. \url{https://arxiv.org/pdf/2105.01869}
+\bibitem{sextans} L.~Song et al., \emph{Sextans: A Streaming Accelerator for General-Purpose Sparse-Matrix Dense-Matrix Multiplication}, FPGA 2022, arXiv:2109.11081. \url{https://arxiv.org/abs/2109.11081}
+\bibitem{xray} \emph{Applied Nanofabrication for X-ray Grating Spectroscopy}, arXiv:2103.10470, appendix D. \url{https://arxiv.org/pdf/2103.10470}
+\bibitem{oxiphoton} oxiphoton 0.1.1, RCWA source (\code{smatrix/rcwa.rs}). \url{https://docs.rs/crate/oxiphoton/0.1.1/source/src/smatrix/rcwa.rs}
+\bibitem{asml} US patent 12619158, \emph{Metrology target simulation}. \url{https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/12619158}
+\bibitem{ieeeaccess} \emph{Highly Efficient Rigorous Coupled-Wave Analysis Implementation Without Eigensystem Calculation}, IEEE Access, 2024. \url{https://doaj.org/article/16126aaed93b47049bfa5e45b242fcd2}
+\bibitem{cnnsparse} \emph{An Efficient Hardware Accelerator for Structured Sparse Convolutional Neural Networks on FPGAs}, arXiv:2001.01955. \url{https://arxiv.org/pdf/2001.01955}
+\end{thebibliography}
+
+\end{document}

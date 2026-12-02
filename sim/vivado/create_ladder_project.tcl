@@ -1,9 +1,9 @@
 # =============================================================================
 # create_ladder_project.tcl  --  TeraNova improvement ladder in the Vivado simulator
-# Kai Janssen, Nov 2026.  Made for Vivado 2025.1.1.
+# Kai Janssen, Nov 2026 (rung 5 added 27 Nov 2026).  Made for Vivado 2025.1.1.
 #
 # Creates a SIMULATION-ONLY Vivado project (no block design, no synthesis, no
-# licence needed) that runs all five rungs side by side in one XSim run:
+# licence needed) that runs all six rungs side by side in one XSim run:
 #
 #   In the Vivado Tcl Console (no project open):
 #       source C:/PLD/sim/vivado/create_ladder_project.tcl
@@ -12,7 +12,7 @@
 # What it does
 #   * copies every rung's RTL from C:\PLD\sim into lib\rungN\ (a file can be in
 #     only ONE library of a Vivado fileset, but rungs share files)
-#   * adds them to sim_1, each rung in its own VHDL library rung0..rung4,
+#   * adds them to sim_1, each rung in its own VHDL library rung0..rung5,
 #     all files as VHDL 2008, in a fixed (manual) compile order
 #   * top = tb_ladder, run time = until the end (-all), all signals logged,
 #     ladder_waves.tcl is run after the simulation and builds the wave view
@@ -123,16 +123,28 @@ set rung_files(4) {
     vivado/src/axi_rd_mem_model_v.vhd
     vivado/src/rung_core_axi.vhd
 }
+set rung_files(5) {
+    MatMul5x5.vhd
+    MatMul5x5_IF_IN.vhd
+    MatMul5x5_Accumulator.vhd
+    matrix_to_ports.vhd
+    variants/matrix_partitioner_B_v7.vhd
+    steps/5_writer_no_wait/RAM_INTERFACE.vhd
+    vivado/src/axi_mem_model_v.vhd
+    vivado/src/axi_rd_mem_model_v.vhd
+    vivado/src/rung_core_axi.vhd
+}
 
 set rung_desc(0) "baseline (restored design)"
 set rung_desc(1) "partitioner v5b, pipelined fetch"
 set rung_desc(2) "writer fix, overlapped write responses"
 set rung_desc(3) "partitioner v6, on-chip copy + 10x reuse"
 set rung_desc(4) "burst data path, PL reads A/B from PS DDR"
+set rung_desc(5) "writer v3, no wait per tile"
 
 # check that every source exists before touching anything
 set missing {}
-foreach r {0 1 2 3 4} {
+foreach r {0 1 2 3 4 5} {
     foreach f $rung_files($r) {
         if {![file exists [file join $sim $f]]} { lappend missing $f }
     }
@@ -166,7 +178,7 @@ proc add_lib_files {fs lib files} {
 add_lib_files $fs tn_common [list [file join $sim vivado/src/tn_pkg.vhd]]
 
 # one library per rung, with private copies of its files
-foreach r {0 1 2 3 4} {
+foreach r {0 1 2 3 4 5} {
     set dst [file join $libdir rung$r]
     file mkdir $dst
     set copies {}
@@ -179,7 +191,7 @@ foreach r {0 1 2 3 4} {
     puts [format "  rung %d  %-45s %2d files -> library rung%d" $r $rung_desc($r) [llength $copies] $r]
 }
 
-# the top level that runs all five rungs side by side
+# the top level that runs all six rungs side by side
 add_lib_files $fs xil_defaultlib [list [file join $sim vivado/src/tb_ladder.vhd]]
 
 # ------------------------------------------------------------- simulation settings
@@ -193,6 +205,6 @@ set_property -name {xsim.simulate.tcl.post} -value [file join $here ladder_waves
 puts ""
 puts "Project created: [file join $projdir $projname.xpr]"
 puts "Next: Flow Navigator > SIMULATION > Run Simulation > Run Behavioral Simulation"
-puts "      (compiles 5 rungs, runs about 1.1 ms of simulated time; the summary"
+puts "      (compiles 6 rungs, runs about 1.1 ms of simulated time; the summary"
 puts "       table appears in the Tcl Console, the wave view opens by itself)"
 puts "Stress latency: set_property generic {LAT=100} \[get_filesets sim_1\]  then Run Simulation again"

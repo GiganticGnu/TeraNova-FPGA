@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================================
 rem  run_ladder_batch.bat  --  TeraNova ladder in XSim without a Vivado project
-rem  Kai Janssen, Nov 2026, Vivado 2025.1.1
+rem  Kai Janssen, Nov 2026 (rung 5 added 27 Nov 2026), Vivado 2025.1.1
 rem
 rem    run_ladder_batch.bat              L = 20, text summary only
 rem    run_ladder_batch.bat 100          L = 100 (stress latency)
@@ -113,6 +113,17 @@ call xvhdl -2008 -relax -work rung4 -log xvhdl_rung4.log ^
     "%S%\steps\2_writer_fix\hls_rtl\RAM_INTERFACE_mac_muladd_8ns_4ns_7ns_12_4_1.vhd" ^
     "%S%\steps\2_writer_fix\hls_rtl\RAM_INTERFACE_partselect_64ns_1600ns_11ns_64_1_1.vhd" ^
     "%S%\steps\2_writer_fix\hls_rtl\RAM_INTERFACE.vhd" ^
+    "%S%\vivado\src\axi_mem_model_v.vhd" ^
+    "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
+    "%S%\vivado\src\rung_core_axi.vhd"
+if errorlevel 1 goto fail
+call xvhdl -2008 -relax -work rung5 -log xvhdl_rung5.log ^
+    "%S%\MatMul5x5.vhd" ^
+    "%S%\MatMul5x5_IF_IN.vhd" ^
+    "%S%\MatMul5x5_Accumulator.vhd" ^
+    "%S%\matrix_to_ports.vhd" ^
+    "%S%\variants\matrix_partitioner_B_v7.vhd" ^
+    "%S%\steps\5_writer_no_wait\RAM_INTERFACE.vhd" ^
     "%S%\vivado\src\axi_mem_model_v.vhd" ^
     "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
     "%S%\vivado\src\rung_core_axi.vhd"

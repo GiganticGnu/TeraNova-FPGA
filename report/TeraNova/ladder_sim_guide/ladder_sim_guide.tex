@@ -99,7 +99,7 @@
 \vspace{2cm}
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}   & Kai Janssen (4994817) \\
-\textbf{Version}  & 5 November 2026 \\
+\textbf{Version}  & 5 November 2026, updated 27 November 2026 (rung 5) \\
 \textbf{Tools}    & Vivado 2025.1.1 (Vivado simulator, XSim), no licence needed \\
 \textbf{Files}    & \code{C:\bs PLD\bs sim\bs vivado} \\
 \textbf{Companion}& \emph{Vivado Simulation Guide} (how XSim works) \\
@@ -114,7 +114,7 @@
 % ==================================================================
 \section{What you will show}
 % ==================================================================
-One Vivado simulation that runs \textbf{all five rungs side by side}: five copies of the PL data path, each with the RTL of one rung, on the same 100\,MHz clock, started by the same start pulse at the same moment. Every rung multiplies the same two $50\times50$ matrices and checks its own result. In the wave window you then see directly:
+One Vivado simulation that runs \textbf{all six rungs side by side}: six copies of the PL data path, each with the RTL of one rung, on the same 100\,MHz clock, started by the same start pulse at the same moment. Every rung multiplies the same two $50\times50$ matrices and checks its own result. In the wave window you then see directly:
 
 \begin{itemize}[nosep]
   \item how much sooner each rung finishes (one \code{busy} bar per rung, markers at every \code{done});
@@ -133,9 +133,10 @@ One Vivado simulation that runs \textbf{all five rungs side by side}: five copie
 2 & writer fix & 27\,071 & 1.00$\times$ & 27\,151 & writes no longer wait for each response (gain shows at L = 100: 2.15$\times$) \\
 3 & partitioner v6 & 10\,052 & 2.69$\times$ & 18\,052 & one load phase, then a block pair every 6 cycles \\
 4 & burst data path & 10\,073 & 1.00$\times$ & 18\,153 & PL reads A and B itself in 4\,KB AXI bursts \\
+5 & writer v3 (no wait per tile) & 8\,577 & 1.17$\times$ & 8\,737 & the accumulator hands over every block at once; a block pair every 6 cycles without gaps \\
 \bottomrule
 \end{tabularx}
-\caption{Expected PL run time (clock cycles from start to \code{done}, 10\,ns each) for memory latency $L = 20$ (nominal) and $L = 100$ (stress). Rung 0 to rung 3 at $L = 20$: 10.06$\times$ faster.}
+\caption{Expected PL run time (clock cycles from start to \code{done}, 10\,ns each) for memory latency $L = 20$ (nominal) and $L = 100$ (stress). Rung 0 to rung 3 at $L = 20$: 10.06$\times$ faster; to rung 5: 11.80$\times$.}
 \label{tab:expected}
 \end{table}
 
@@ -150,15 +151,16 @@ One Vivado simulation that runs \textbf{all five rungs side by side}: five copie
 \begin{tikzpicture}[
   rung/.style={draw=gray!60, rounded corners=2pt, fill=#1, align=left, text width=8.6cm, minimum height=0.85cm, inner sep=4pt, font=\footnotesize},
   arr/.style={-{Stealth[length=2mm]}, gray!70}]
-\node[draw=gray!70, fill=gray!8, rounded corners=2pt, align=center, minimum width=2.3cm, minimum height=5.6cm, font=\footnotesize] (tb) at (0,0) {\textbf{tb\_ladder}\\[3pt]clock 100\,MHz\\reset\\one start pulse\\[3pt]waits for all\\five checks\\[3pt]prints the\\summary table};
+\node[draw=gray!70, fill=gray!8, rounded corners=2pt, align=center, minimum width=2.3cm, minimum height=6.6cm, font=\footnotesize] (tb) at (0,-0.55) {\textbf{tb\_ladder}\\[3pt]clock 100\,MHz\\reset\\one start pulse\\[3pt]waits for all\\six checks\\[3pt]prints the\\summary table};
 \node[rung=notebg] (r0) at (6.6, 2.2) {\textbf{r0} \code{rung0.rung\_core}: BRAM model, partitioner rev.~4, multiplier, accumulator, RAM\_INTERFACE (HLS), AXI write memory};
 \node[rung=tipbg]  (r1) at (6.6, 1.1) {\textbf{r1} \code{rung1.rung\_core}: same, partitioner \textbf{v5b}};
 \node[rung=tipbg]  (r2) at (6.6, 0.0) {\textbf{r2} \code{rung2.rung\_core}: v5b + \textbf{writer fix} RAM\_INTERFACE};
 \node[rung=tipbg]  (r3) at (6.6,-1.1) {\textbf{r3} \code{rung3.rung\_core}: partitioner \textbf{v6} + writer fix};
 \node[rung=green!6](r4) at (6.6,-2.2) {\textbf{r4} \code{rung4.rung\_core}: partitioner \textbf{v7} (AXI read master) + writer fix, AXI read memory instead of BRAMs};
-\foreach \r in {r0,r1,r2,r3,r4} \draw[arr] (tb.east) -- (\r.west);
+\node[rung=green!6](r5) at (6.6,-3.3) {\textbf{r5} \code{rung5.rung\_core}: as r4, with \textbf{writer v3} (no wait per tile, hand-written RTL)};
+\foreach \r in {r0,r1,r2,r3,r4,r5} \draw[arr] (tb.east) -- (\r.west);
 \end{tikzpicture}
-\caption{Structure of the simulation. Each rung is compiled into its own VHDL library, so the five partitioners and the two \code{RAM\_INTERFACE} versions can keep the same entity names.}
+\caption{Structure of the simulation. Each rung is compiled into its own VHDL library, so the five partitioners and the three \code{RAM\_INTERFACE} versions can keep the same entity names.}
 \label{fig:structure}
 \end{figure}
 
@@ -205,7 +207,7 @@ source C:/PLD/sim/vivado/create_ladder_project.tcl
 Check in the \textbf{Sources} window, \menu{Simulation Sources > sim\_1}:
 \begin{itemize}[nosep]
   \item \code{tb\_ladder} is in \textbf{bold} (the top) and has the instances \code{r0} to \code{r4} below it;
-  \item in the \menu{Libraries} tab there are \code{tn\_common}, \code{rung0} \ldots{} \code{rung4} and \code{xil\_defaultlib};
+  \item in the \menu{Libraries} tab there are \code{tn\_common}, \code{rung0} \ldots{} \code{rung5} and \code{xil\_defaultlib};
   \item \menu{Design Sources} is empty: this project only simulates. Vivado may show warnings about the empty design or about entities with the same name in different libraries; they do not matter.
 \end{itemize}
 
@@ -225,7 +227,7 @@ Compile order & manual, in the order the files were added (\menu{Automatic Updat
 \subsection{Run}
 \begin{enumerate}
   \item Flow Navigator \menu{SIMULATION > Run Simulation > Run Behavioral Simulation}.
-  \item Vivado compiles about 75 files (five rungs), elaborates and runs to the end. This takes a few minutes; the status bar at the top right shows the step.
+  \item Vivado compiles about 85 files (six rungs), elaborates and runs to the end. This takes a few minutes; the status bar at the top right shows the step.
   \item When it is done, the \textbf{Tcl Console} shows the summary:
 \end{enumerate}
 
@@ -238,12 +240,13 @@ rung 1  partitioner v5b                  27186         271.86         3.72x     
 rung 2  writer fix                       27071         270.71         1.00x         3.73x           18.46 %   PASS (2500/2500)
 rung 3  partitioner v6 (reuse)           10052         100.52         2.69x        10.06x           64.28 %   PASS (2500/2500)
 rung 4  burst data path                  10073         100.73         0.99x        10.04x           64.15 %   PASS (2500/2500)
+rung 5  writer v3 (no tile wait)          8577          85.77         1.17x        11.79x           58.29 %   PASS (2500/2500)
 ALL RUNGS PASS: every rung computed all 2500 result words of C = A x B correctly
 ===================================================================================
 \end{lstlisting}
 
 \begin{enumerate}[resume]
-  \item A wave window tab \textbf{TeraNova ladder} opens with the groups of Section~\ref{sec:groups} and five markers \code{rung 0 done} \ldots{} \code{rung 4 done}. Press \menu{Zoom Fit}.
+  \item A wave window tab \textbf{TeraNova ladder} opens with the groups of Section~\ref{sec:groups} and six markers \code{rung 0 done} \ldots{} \code{rung 5 done}. Press \menu{Zoom Fit}.
 \end{enumerate}
 
 \important{If the wave view did not appear (the console says \code{ladder\_waves: ...}), type \code{source C:/PLD/sim/vivado/ladder\_waves.tcl} in the Tcl Console. Because all signals were logged, the waves still show the whole run. If the simulation stopped at 1000\,ns, the run-time setting was not applied: press \menu{Run All}.}
@@ -253,34 +256,34 @@ ALL RUNGS PASS: every rung computed all 2500 result words of C = A x B correctly
 \toprule
 \textbf{Group} & \textbf{Contents} \\
 \midrule
-Overview & \code{rst}, \code{start}; \code{busy rung 0..4} (high from start until \code{done}: \emph{this bar is the PL run time}); \code{cycles rung 0..4} (live cycle counters); \code{all results checked} \\
-Rung $n$ $>$ Partitioner & \code{state} (shown by name), BRAM address A (rungs 0--3) or the AXI read channel (rung 4), the block counters \code{i\_blk}, \code{j\_blk}, \code{p\_blk} \\
+Overview & \code{rst}, \code{start}; \code{busy rung 0..5} (high from start until \code{done}: \emph{this bar is the PL run time}); \code{cycles rung 0..5} (live cycle counters); \code{all results checked} \\
+Rung $n$ $>$ Partitioner & \code{state} (shown by name), BRAM address A (rungs 0--3) or the AXI read channel (rungs 4--5), the block counters \code{i\_blk}, \code{j\_blk}, \code{p\_blk} \\
 Rung $n$ $>$ Handshakes & pair valid/ready (partitioner $\rightarrow$ multiplier), product valid (multiplier $\rightarrow$ accumulator), block valid/read (accumulator $\rightarrow$ writer), output blocks written \\
-Rung $n$ $>$ Writer & the AXI write channel of \code{RAM\_INTERFACE}: AW, W, B handshakes, \code{awaddr}, \code{awlen}, and \code{done} \\
+Rung $n$ $>$ Writer & the AXI write channel of \code{RAM\_INTERFACE}: AW, W, B handshakes, \code{awaddr}, \code{awlen}, and \code{done}; for rung 5 also \code{bursts in flight} \\
 \bottomrule
 \end{tabularx}
 
-Collapse the five rung groups at first (triangle in front of the name), so only the overview is visible. Open one rung group at a time during the demo.
+Collapse the six rung groups at first (triangle in front of the name), so only the overview is visible. Open one rung group at a time during the demo.
 
 % ==================================================================
 \section{The demo, step by step}\label{sec:demo}
 % ==================================================================
 Times below are simulation times. To zoom to a range, drag in the time ruler above the waves, or zoom in with Ctrl + mouse wheel around the point. Start, reset release and the start pulse are at the very beginning: the start pulse is at about 0.17\,\textmu s.
 
-\subsection{The overview: five rungs, one start}
-\textbf{Zoom Fit.} The five \code{busy} bars start together and end at the markers:
+\subsection{The overview: six rungs, one start}
+\textbf{Zoom Fit.} The six \code{busy} bars start together and end at the markers:
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[x=0.105mm, y=6mm, font=\footnotesize]
-\foreach \n/\c/\l [count=\i from 0] in {0/1012/{rung 0: 1012\,\textmu s}, 1/272/{rung 1: 272\,\textmu s}, 2/271/{rung 2: 271\,\textmu s}, 3/101/{rung 3: 101\,\textmu s}, 4/101/{rung 4: 101\,\textmu s}} {
+\foreach \n/\c/\l [count=\i from 0] in {0/1012/{rung 0: 1012\,\textmu s}, 1/272/{rung 1: 272\,\textmu s}, 2/271/{rung 2: 271\,\textmu s}, 3/101/{rung 3: 101\,\textmu s}, 4/101/{rung 4: 101\,\textmu s}, 5/86/{rung 5: 86\,\textmu s}} {
   \draw[gray!60] (0,-\i) -- (1090,-\i);
   \fill[blue!45] (2,-\i-0.3) rectangle (\c,-\i+0.3);
   \node[anchor=east] at (-5,-\i) {\code{busy rung \n}};
   \node[anchor=west] at (\c+8,-\i) {\l};
 }
-\draw[-{Stealth}] (0,-5) -- (1100,-5) node[right] {time};
-\foreach \t in {0,200,400,600,800,1000} \draw (\t,-5) -- (\t,-5.15) node[below] {\t\,\textmu s};
+\draw[-{Stealth}] (0,-6) -- (1100,-6) node[right] {time};
+\foreach \t in {0,200,400,600,800,1000} \draw (\t,-6) -- (\t,-6.15) node[below] {\t\,\textmu s};
 \end{tikzpicture}
 \caption{Sketch of the overview (to scale). The real view is the Vivado wave window.}
 \end{figure}
@@ -290,7 +293,7 @@ Times below are simulation times. To zoom to a range, drag in the time ruler abo
   \item To measure it in time: put a marker on the rising edge of \code{start}, then click on the end of a \code{busy} bar. The distance between cursor and marker is the run time.
 \end{itemize}
 
-\say{``These are five versions of our PL data path running in parallel in one simulation, all with the same input and the same start. Each bar is how long that version needs for one 50 by 50 matrix multiplication. The baseline needs 1.01 milliseconds, the last versions 0.10 milliseconds: ten times faster in the PL, and all five produce exactly the right result.''}
+\say{``These are six versions of our PL data path running in parallel in one simulation, all with the same input and the same start. Each bar is how long that version needs for one 50 by 50 matrix multiplication. The baseline needs 1.01 milliseconds, the newest version 0.086 milliseconds: almost twelve times faster in the PL, and all six produce exactly the right result.''}
 
 \subsection{Rung 0: why the baseline is slow}
 Open \textbf{Rung 0 $>$ Partitioner} and \textbf{Handshakes}. Zoom to about 1.0--2.3\,\textmu s.
@@ -335,6 +338,15 @@ Open \textbf{Rung 4 $>$ Partitioner}; zoom to 0--26\,\textmu s.
 \end{itemize}
 \say{``In the PL, rung 4 costs the same as rung 3. What it removes is CPU work that this simulation does not contain: today the processor writes 10\,000 words into the BRAMs one by one and reads 2\,500 results back uncached. That is estimated at over 2 of the 2.35 milliseconds end-to-end. With the burst data path the CPU only flushes and invalidates its cache.''}
 
+\subsection{Rung 5: a writer that does not wait per tile}
+Open \textbf{Rung 4 $>$ Handshakes} and \textbf{Rung 5 $>$ Handshakes} together; zoom to about 40--42\,\textmu s (any 2\,\textmu s in the compute phase will do).
+\begin{itemize}[nosep]
+  \item \textbf{Rung 4:} \code{block valid} stays high for about 19 cycles on average before \code{block read} takes it: the HLS writer first waits for the five write responses of the previous block. Meanwhile the accumulator cannot take a new product and \code{pair ready} stays low. Over the run that is 1\,873 lost cycles at $L = 20$, and many more at $L = 100$.
+  \item \textbf{Rung 5:} \code{block read} comes in the same cycle as \code{block valid}, every time. \code{pair valid} pulses exactly every 6 cycles, without gaps: the multiplier is now the pace-setter. In \textbf{Rung 5 $>$ Writer}, \code{bvalid} pulses arrive while the next bursts are already being sent, and \code{bursts in flight} goes up and down between 0 and about 6.
+  \item \code{done} of rung 5 rises only after the last write response (look at the end of the run): the writer still waits once, at the very end, so the CPU never reads $C$ too early.
+\end{itemize}
+\say{``Rung 4's writer waited for the memory to confirm every 5 by 5 tile before it took the next one. Rung 5's writer only counts the confirmations and waits once, at the end. In the PL that saves 15 percent at 200 nanoseconds memory latency, and at one microsecond latency it is twice as fast. On the board model, with the board's latency, it takes rung 3 from 120 to 86 microseconds.''}
+
 \subsection{Correctness}
 Scroll the Tcl Console back to the summary: every rung says \code{PASS (2500/2500)}. Each rung compared all 2\,500 words of its result with the exact product, and counted exactly 100 output blocks.
 
@@ -347,7 +359,7 @@ close_sim
 set_property generic {LAT=100} [get_filesets sim_1]
 launch_simulation
 \end{lstlisting}
-(GUI: \menu{Simulation Settings > Compilation > Generics/Parameters}, then \menu{Run Simulation}.) Expected summary: 101\,586 / 58\,576 / 27\,151 / 18\,052 / 18\,153 cycles, all PASS. Set it back with \code{\{LAT=20\}}.
+(GUI: \menu{Simulation Settings > Compilation > Generics/Parameters}, then \menu{Run Simulation}.) Expected summary: 101\,586 / 58\,576 / 27\,151 / 18\,052 / 18\,153 / 8\,737 cycles, all PASS. Rung 5 hardly changes, while rungs 3 and 4 grow by 8\,000 cycles: the writer no longer depends on the latency. Set it back with \code{\{LAT=20\}}.
 
 \tip{Running both latencies takes two full simulations. If time in the meeting is short, run $L = 20$ live and have the $L = 100$ result ready from the batch script (Section~\ref{sec:batchrun}).}
 
@@ -421,7 +433,7 @@ Files locked when relaunching & \menu{Close Simulation} first; if needed end \co
 \code{create\_ladder\_project.tcl} & creates \code{project\bs teranova\_ladder.xpr}: copies each rung's RTL into \code{lib\bs rungN}, one library per rung, settings \\
 \code{ladder\_waves.tcl} & builds the wave view, places the markers, saves \code{ladder.wcfg} \\
 \code{run\_ladder\_batch.bat}, \code{batch\_gui.tcl} & the same simulation without a project \\
-\code{src\bs tb\_ladder.vhd} & top: five rungs side by side, summary table \\
+\code{src\bs tb\_ladder.vhd} & top: six rungs side by side, summary table \\
 \code{src\bs rung\_core\_bram.vhd} & one rung (0--3): copy of \code{tb\_chain\_rtl.vhd} with ports and a built-in check \\
 \code{src\bs rung\_core\_axi.vhd} & rung 4: copy of \code{tb\_chain\_axi.vhd}, same changes \\
 \code{src\bs axi\_mem\_model\_v.vhd} & AXI write memory of \pld{sim} with a read-back port \\

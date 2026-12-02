@@ -75,6 +75,15 @@
           "tb_chain_axi.vhd"
         ]
       }
+    },
+    {
+      "id": "5_writer_no_wait",
+      "name": "Writer v3: no wait per tile (responses only counted)",
+      "git": "branch writer-no-wait",
+      "cpu_mode": "burst",
+      "sources": {
+        "ram_interface": "steps/5_writer_no_wait"
+      }
     }
   ],
   "cpu_estimates": {
