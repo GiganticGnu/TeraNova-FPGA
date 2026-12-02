@@ -1,97 +1,171 @@
 {
-  "_comment": "Improvement ladder. Steps are applied in order and are CUMULATIVE: each step inherits the sources of the previous one and overrides only the slots it names (including the testbench). One step = one hardware change = one build on the board (git ref). 'cpu_mode' selects how the CPU moves the data in that step: 'single' = 10000 single writes into the BRAMs + 2500 single reads from the PL DDR4; 'burst' = the PL fetches A/B and writes C in PS DDR itself, the CPU only flushes/invalidates its cache and reads C from its own memory.",
-  "nominal_latency": 20,
-  "stress_latency": 100,
-  "steps": [
-    {
-      "id": "0_baseline",
-      "name": "Baseline: restored design",
-      "git": "tag baseline-1",
-      "sources": {
-        "multiplier": [
-          "MatMul5x5.vhd",
-          "MatMul5x5_IF_IN.vhd"
-        ],
-        "accumulator": [
-          "MatMul5x5_Accumulator.vhd"
-        ],
-        "ports": [
-          "matrix_to_ports.vhd"
-        ],
-        "partitioner": [
-          "matrix_partitioner_B.vhd"
-        ],
-        "ram_interface": "hls_rtl",
-        "testbench": [
-          "axi_mem_model.vhd",
-          "tb_chain_rtl.vhd"
-        ]
-      },
-      "cpu_mode": "single"
-    },
-    {
-      "id": "1_partitioner_v5b",
-      "name": "Partitioner v5b: pipelined fetch",
-      "git": "branch partitioner-v5b",
-      "sources": {
-        "partitioner": [
-          "variants/matrix_partitioner_B_v5b.vhd"
-        ]
-      },
-      "cpu_mode": "single"
-    },
-    {
-      "id": "2_writer_fix",
-      "name": "Writer: overlapped write responses",
-      "git": "branch writer-fix",
-      "sources": {
-        "ram_interface": "steps/2_writer_fix/hls_rtl"
-      },
-      "cpu_mode": "single"
-    },
-    {
-      "id": "3_partitioner_v6",
-      "name": "Partitioner v6: on-chip copy, 10x reuse",
-      "git": "branch partitioner-v6",
-      "sources": {
-        "partitioner": [
-          "variants/matrix_partitioner_B_v6.vhd"
-        ]
-      },
-      "cpu_mode": "single"
-    },
-    {
-      "id": "4_burst_datapath",
-      "name": "Burst data path: PL reads A/B and writes C in PS DDR",
-      "git": "branch burst-datapath",
-      "cpu_mode": "burst",
-      "sources": {
-        "partitioner": [
-          "variants/matrix_partitioner_B_v7.vhd"
-        ],
-        "testbench": [
-          "axi_mem_model.vhd",
-          "axi_rd_mem_model.vhd",
-          "tb_chain_axi.vhd"
-        ]
-      }
-    },
-    {
-      "id": "5_writer_no_wait",
-      "name": "Writer v3: no wait per tile (responses only counted)",
-      "git": "branch writer-no-wait",
-      "cpu_mode": "burst",
-      "sources": {
-        "ram_interface": "steps/5_writer_no_wait"
-      }
-    }
-  ],
-  "cpu_estimates": {
-    "_source": "ESTIMATES until measured on the board. single-mode values: midpoints of the analysis report (load 1-2 ms, read-back 0.5-1 ms). Replace t_bram_write_ns and t_plddr_read_ns with the latency probes of Badr's Baseline 1 run (CSV,probe,...). burst-mode values: rough A53 figures (cache maintenance per 64-byte line, cached DDR read per value); to be measured with the rung-4 application.",
-    "t_bram_write_ns": 150,
-    "t_plddr_read_ns": 300,
-    "t_cache_line_ns": 50,
-    "t_ddr_read_ns": 20,
-    "measured": false
+ "_comment": "Improvement ladder. Steps are applied in order and are CUMULATIVE: each step inherits the sources of the previous one and overrides only the slots it names (including the testbench). One step = one hardware change = one build on the board (git ref). 'cpu_mode' selects how the CPU moves the data in that step: 'single' = 10000 single writes into the BRAMs + 2500 single reads from the PL DDR4; 'burst' = the PL fetches A/B and writes C in PS DDR itself, the CPU only flushes/invalidates its cache and reads C from its own memory. 'check': 'fixed' (rung 9 and later) = 16-bit Q8.8 data; results are compared bit for bit with a Python model of the fixed-point arithmetic (run_rtl_fx.py), plus a saturation test and an accuracy measure against the exact real-valued product. cpu_mode 'burst16' = as 'burst' but with 2-byte values (4x fewer cache lines to flush/invalidate); converting the data to and from Q8.8 on the CPU is NOT included.",
+ "nominal_latency": 20,
+ "stress_latency": 100,
+ "steps": [
+  {
+   "id": "0_baseline",
+   "name": "Baseline: restored design",
+   "git": "tag baseline-1",
+   "sources": {
+    "multiplier": [
+     "MatMul5x5.vhd",
+     "MatMul5x5_IF_IN.vhd"
+    ],
+    "accumulator": [
+     "MatMul5x5_Accumulator.vhd"
+    ],
+    "ports": [
+     "matrix_to_ports.vhd"
+    ],
+    "partitioner": [
+     "matrix_partitioner_B.vhd"
+    ],
+    "ram_interface": "hls_rtl",
+    "testbench": [
+     "axi_mem_model.vhd",
+     "tb_chain_rtl.vhd"
+    ]
+   },
+   "cpu_mode": "single"
+  },
+  {
+   "id": "1_partitioner_v5b",
+   "name": "Partitioner v5b: pipelined fetch",
+   "git": "branch partitioner-v5b",
+   "sources": {
+    "partitioner": [
+     "variants/matrix_partitioner_B_v5b.vhd"
+    ]
+   },
+   "cpu_mode": "single"
+  },
+  {
+   "id": "2_writer_fix",
+   "name": "Writer: overlapped write responses",
+   "git": "branch writer-fix",
+   "sources": {
+    "ram_interface": "steps/2_writer_fix/hls_rtl"
+   },
+   "cpu_mode": "single"
+  },
+  {
+   "id": "3_partitioner_v6",
+   "name": "Partitioner v6: on-chip copy, 10x reuse",
+   "git": "branch partitioner-v6",
+   "sources": {
+    "partitioner": [
+     "variants/matrix_partitioner_B_v6.vhd"
+    ]
+   },
+   "cpu_mode": "single"
+  },
+  {
+   "id": "4_burst_datapath",
+   "name": "Burst data path: PL reads A/B and writes C in PS DDR",
+   "git": "branch burst-datapath",
+   "cpu_mode": "burst",
+   "sources": {
+    "partitioner": [
+     "variants/matrix_partitioner_B_v7.vhd"
+    ],
+    "testbench": [
+     "axi_mem_model.vhd",
+     "axi_rd_mem_model.vhd",
+     "tb_chain_axi.vhd"
+    ]
+   }
+  },
+  {
+   "id": "5_writer_no_wait",
+   "name": "Writer v3: no wait per tile (responses only counted)",
+   "git": "branch writer-no-wait",
+   "cpu_mode": "burst",
+   "sources": {
+    "ram_interface": "steps/5_writer_no_wait"
+   }
+  },
+  {
+   "id": "6_pipelined_compute",
+   "name": "Pipelined compute: a block pair every cycle",
+   "git": "branch pipelined-compute",
+   "cpu_mode": "burst",
+   "sources": {
+    "partitioner": [
+     "steps/6_pipelined_compute/matrix_partitioner_B_v8.vhd"
+    ],
+    "multiplier": [
+     "steps/6_pipelined_compute/MatMul5x5_PAR_IF_v2.vhd"
+    ],
+    "accumulator": [
+     "steps/6_pipelined_compute/MatMul5x5_Accumulator_v2.vhd"
+    ]
+   }
+  },
+  {
+   "id": "7_writer_128",
+   "name": "Writer v4: 128-bit beats (2 values per beat)",
+   "git": "branch writer-128",
+   "cpu_mode": "burst",
+   "sources": {
+    "ram_interface": "steps/7_writer_128",
+    "testbench": [
+     "axi_mem_model128.vhd",
+     "axi_rd_mem_model.vhd",
+     "tb_chain_axi_w128.vhd"
+    ]
+   }
+  },
+  {
+   "id": "8_parallel_load",
+   "name": "Partitioner v9: A and B loaded in parallel (2 read ports)",
+   "git": "branch parallel-load",
+   "cpu_mode": "burst",
+   "sources": {
+    "partitioner": [
+     "steps/8_parallel_load/matrix_partitioner_B_v9.vhd"
+    ],
+    "testbench": [
+     "axi_mem_model128.vhd",
+     "axi_rd_mem_model.vhd",
+     "tb_chain_axi2.vhd"
+    ]
+   }
+  },
+  {
+   "id": "9_fixed_point",
+   "name": "Fixed point Q8.8: 16-bit values, 8 per beat",
+   "git": "branch fixed-point",
+   "cpu_mode": "burst16",
+   "check": "fixed",
+   "sources": {
+    "partitioner": [
+     "steps/9_fixed_point/matrix_partitioner_B_v10.vhd"
+    ],
+    "multiplier": [
+     "steps/9_fixed_point/MatMul5x5_PAR_IF_v3.vhd"
+    ],
+    "accumulator": [
+     "steps/9_fixed_point/MatMul5x5_Accumulator_v3.vhd"
+    ],
+    "ports": [
+     "steps/9_fixed_point/matrix_to_ports_fx.vhd"
+    ],
+    "ram_interface": "steps/9_fixed_point/writer",
+    "testbench": [
+     "axi_mem_model128.vhd",
+     "axi_rd_mem_model.vhd",
+     "tb_chain_fx.vhd"
+    ]
+   }
   }
+ ],
+ "cpu_estimates": {
+  "_source": "ESTIMATES until measured on the board. single-mode values: midpoints of the analysis report (load 1-2 ms, read-back 0.5-1 ms). Replace t_bram_write_ns and t_plddr_read_ns with the latency probes of Badr's Baseline 1 run (CSV,probe,...). burst-mode values: rough A53 figures (cache maintenance per 64-byte line, cached DDR read per value); to be measured with the rung-4 application.",
+  "t_bram_write_ns": 150,
+  "t_plddr_read_ns": 300,
+  "t_cache_line_ns": 50,
+  "t_ddr_read_ns": 20,
+  "measured": false
+ }
 }

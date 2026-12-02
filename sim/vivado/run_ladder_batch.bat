@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================================
 rem  run_ladder_batch.bat  --  TeraNova ladder in XSim without a Vivado project
-rem  Kai Janssen, Nov 2026 (rung 5 added 27 Nov 2026), Vivado 2025.1.1
+rem  Kai Janssen, Nov 2026 (rung 5 added 27 Nov, rungs 6-8 on 2 Dec 2026), Vivado 2025.1.1
 rem
 rem    run_ladder_batch.bat              L = 20, text summary only
 rem    run_ladder_batch.bat 100          L = 100 (stress latency)
@@ -127,6 +127,46 @@ call xvhdl -2008 -relax -work rung5 -log xvhdl_rung5.log ^
     "%S%\vivado\src\axi_mem_model_v.vhd" ^
     "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
     "%S%\vivado\src\rung_core_axi.vhd"
+if errorlevel 1 goto fail
+call xvhdl -2008 -relax -work rung6 -log xvhdl_rung6.log ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_PAR_IF_v2.vhd" ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_Accumulator_v2.vhd" ^
+    "%S%\matrix_to_ports.vhd" ^
+    "%S%\steps\6_pipelined_compute\matrix_partitioner_B_v8.vhd" ^
+    "%S%\steps\5_writer_no_wait\RAM_INTERFACE.vhd" ^
+    "%S%\vivado\src\axi_mem_model_v.vhd" ^
+    "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
+    "%S%\vivado\src\rung_core_axi.vhd"
+if errorlevel 1 goto fail
+call xvhdl -2008 -relax -work rung7 -log xvhdl_rung7.log ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_PAR_IF_v2.vhd" ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_Accumulator_v2.vhd" ^
+    "%S%\matrix_to_ports.vhd" ^
+    "%S%\steps\6_pipelined_compute\matrix_partitioner_B_v8.vhd" ^
+    "%S%\steps\7_writer_128\RAM_INTERFACE.vhd" ^
+    "%S%\vivado\src\axi_mem_model128_v.vhd" ^
+    "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
+    "%S%\vivado\src\rung_core_axi_w128.vhd"
+if errorlevel 1 goto fail
+call xvhdl -2008 -relax -work rung8 -log xvhdl_rung8.log ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_PAR_IF_v2.vhd" ^
+    "%S%\steps\6_pipelined_compute\MatMul5x5_Accumulator_v2.vhd" ^
+    "%S%\matrix_to_ports.vhd" ^
+    "%S%\steps\8_parallel_load\matrix_partitioner_B_v9.vhd" ^
+    "%S%\steps\7_writer_128\RAM_INTERFACE.vhd" ^
+    "%S%\vivado\src\axi_mem_model128_v.vhd" ^
+    "%S%\vivado\src\axi_rd_mem_model_v.vhd" ^
+    "%S%\vivado\src\rung_core_axi2.vhd"
+if errorlevel 1 goto fail
+call xvhdl -2008 -relax -work rung9 -log xvhdl_rung9.log ^
+    "%S%\steps\9_fixed_point\MatMul5x5_PAR_IF_v3.vhd" ^
+    "%S%\steps\9_fixed_point\MatMul5x5_Accumulator_v3.vhd" ^
+    "%S%\steps\9_fixed_point\matrix_to_ports_fx.vhd" ^
+    "%S%\steps\9_fixed_point\matrix_partitioner_B_v10.vhd" ^
+    "%S%\steps\9_fixed_point\writer\RAM_INTERFACE.vhd" ^
+    "%S%\vivado\src\axi_mem_model128_v.vhd" ^
+    "%S%\vivado\src\axi_rd_mem_model_fx_v.vhd" ^
+    "%S%\vivado\src\rung_core_fx.vhd"
 if errorlevel 1 goto fail
 call xvhdl -2008 -relax -work xil_defaultlib "%S%\vivado\src\tb_ladder.vhd" -log xvhdl_top.log
 if errorlevel 1 goto fail

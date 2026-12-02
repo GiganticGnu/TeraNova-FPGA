@@ -1,0 +1,19 @@
+
+==================== TeraNova improvement ladder (Vivado XSim) ====================
+AXI memory latency L = 100 cycles, clock 100 MHz (10 ns per cycle)
+rung                                 PL cycles   PL time (us)   vs previous   vs baseline   multiplier busy   result
+rung 0  baseline                        101586        1015.86         1.00x         1.00x            4.92 %   PASS (2500/2500)
+rung 1  partitioner v5b                  58576         585.76         1.73x         1.73x           64.34 %   PASS (2500/2500)
+rung 2  writer fix                       27151         271.51         2.15x         3.74x           18.41 %   PASS (2500/2500)
+rung 3  partitioner v6 (reuse)           18052         180.52         1.50x         5.62x           79.22 %   PASS (2500/2500)
+rung 4  burst data path                  18153         181.53         0.99x         5.59x           78.78 %   PASS (2500/2500)
+rung 5  writer v3 (no tile wait)          8737          87.37         2.07x        11.62x           57.22 %   PASS (2500/2500)
+rung 6  pipelined compute                 6101          61.01         1.43x        16.65x           37.96 %   PASS (2500/2500)
+rung 7  writer v4 (128-bit)               4420          44.20         1.38x        22.98x           14.81 %   PASS (2500/2500)
+rung 8  parallel load of A and B          3170          31.70         1.39x        32.04x           20.66 %   PASS (2500/2500)
+rung 9  fixed point Q8.8                  1562          15.62         2.02x        65.03x            0.00 %   PASS (2500/2500)
+ALL RUNGS PASS: every rung computed all 2500 values of C = A x B correctly
+(rungs 0-8: 64-bit integers, exact; rung 9: Q8.8 fixed point, rounded and saturated, other test data)
+===================================================================================
+
+ 

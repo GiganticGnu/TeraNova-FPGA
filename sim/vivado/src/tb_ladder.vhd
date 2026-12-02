@@ -2,7 +2,7 @@
 -- tb_ladder  --  the whole TeraNova improvement ladder in ONE Vivado simulation
 -- TeraNova FPGA project, Kai Janssen, Nov 2026.
 --
--- Six copies of the PL data path, one per rung, run side by side on the same
+-- Ten copies of the PL data path, one per rung, run side by side on the same
 -- 100 MHz clock and receive the same start pulse at the same moment:
 --   r0  rung 0  baseline (restored design)            library rung0
 --   r1  rung 1  partitioner v5b, pipelined fetch       library rung1
@@ -10,8 +10,12 @@
 --   r3  rung 3  partitioner v6, on-chip copy + reuse   library rung3
 --   r4  rung 4  burst data path (PL reads A/B itself)  library rung4
 --   r5  rung 5  writer v3, no wait per tile            library rung5
+--   r6  rung 6  pipelined compute (pair every cycle)   library rung6
+--   r7  rung 7  writer v4, 128-bit beats               library rung7
+--   r8  rung 8  A and B loaded in parallel             library rung8
+--   r9  rung 9  fixed point Q8.8 (16-bit values)       library rung9
 -- Each rung library holds that rung's own RTL (see create_ladder_project.tcl),
--- so the five partitioners and the three RAM_INTERFACE versions can all have
+-- so the eight partitioners and the five RAM_INTERFACE versions can all have
 -- the same entity names.
 --
 -- In the wave window the 'busy' signal of every rung is high exactly as long
@@ -28,14 +32,14 @@ use ieee.numeric_std.all;
 use std.textio.all;
 library tn_common;
 use tn_common.tn_pkg.all;
-library rung0, rung1, rung2, rung3, rung4, rung5;
+library rung0, rung1, rung2, rung3, rung4, rung5, rung6, rung7, rung8, rung9;
 
 entity tb_ladder is
   generic (LAT : integer := 20);
 end entity;
 
 architecture sim of tb_ladder is
-  constant NR : integer := 6;
+  constant NR : integer := 10;
   type sl_arr  is array (0 to NR-1) of std_logic;
   type int_arr is array (0 to NR-1) of integer;
   type str_arr is array (0 to NR-1) of string(1 to 34);
@@ -45,7 +49,11 @@ architecture sim of tb_ladder is
     "rung 2  writer fix                ",
     "rung 3  partitioner v6 (reuse)    ",
     "rung 4  burst data path           ",
-    "rung 5  writer v3 (no tile wait)  ");
+    "rung 5  writer v3 (no tile wait)  ",
+    "rung 6  pipelined compute         ",
+    "rung 7  writer v4 (128-bit)       ",
+    "rung 8  parallel load of A and B  ",
+    "rung 9  fixed point Q8.8          ");
 
   signal clk      : std_logic := '0';
   signal rst      : std_logic := '1';
@@ -91,6 +99,22 @@ begin
     port map (clk => clk, rst => rst, start => start, busy => busy(5), done_o => done(5),
               pl_cycles => cycles(5), mult_busy => mult_busy(5), blocks => blocks(5),
               t_done_ns => t_done(5), checked => checked(5), errors => errors(5));
+  r6 : entity rung6.rung_core generic map (B_LATENCY => LAT)
+    port map (clk => clk, rst => rst, start => start, busy => busy(6), done_o => done(6),
+              pl_cycles => cycles(6), mult_busy => mult_busy(6), blocks => blocks(6),
+              t_done_ns => t_done(6), checked => checked(6), errors => errors(6));
+  r7 : entity rung7.rung_core generic map (B_LATENCY => LAT)
+    port map (clk => clk, rst => rst, start => start, busy => busy(7), done_o => done(7),
+              pl_cycles => cycles(7), mult_busy => mult_busy(7), blocks => blocks(7),
+              t_done_ns => t_done(7), checked => checked(7), errors => errors(7));
+  r8 : entity rung8.rung_core generic map (B_LATENCY => LAT)
+    port map (clk => clk, rst => rst, start => start, busy => busy(8), done_o => done(8),
+              pl_cycles => cycles(8), mult_busy => mult_busy(8), blocks => blocks(8),
+              t_done_ns => t_done(8), checked => checked(8), errors => errors(8));
+  r9 : entity rung9.rung_core generic map (B_LATENCY => LAT)
+    port map (clk => clk, rst => rst, start => start, busy => busy(9), done_o => done(9),
+              pl_cycles => cycles(9), mult_busy => mult_busy(9), blocks => blocks(9),
+              t_done_ns => t_done(9), checked => checked(9), errors => errors(9));
 
   -- reset and start: same timing as tb_chain_rtl
   process
@@ -114,7 +138,7 @@ begin
     rst <= '0';
     wait for 50 ns;
     wait until rising_edge(clk);
-    start <= '1';                                  -- one start pulse for all six rungs
+    start <= '1';                                  -- one start pulse for all ten rungs
     wait until rising_edge(clk);
     start <= '0';
 
@@ -141,7 +165,8 @@ begin
         & "   " & pass_str(errors(r)));
     end loop;
     if all_ok then
-      say("ALL RUNGS PASS: every rung computed all 2500 result words of C = A x B correctly");
+      say("ALL RUNGS PASS: every rung computed all 2500 values of C = A x B correctly");
+      say("(rungs 0-8: 64-bit integers, exact; rung 9: Q8.8 fixed point, rounded and saturated, other test data)");
     else
       report "SOME RUNGS FAILED, see the errors above" severity error;
     end if;

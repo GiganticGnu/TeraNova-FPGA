@@ -1,0 +1,22 @@
+Rung 9 (fixed point Q8.8) -- extra cases, GHDL, 2026-12-02
+args: data B_LATENCY W_STALL_N RUNS
+== hello 20
+{"tb_cycles": 1402, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "first_pair_cycle": 342, "last_block_accepted_cycle": 1346, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== random 20
+{"tb_cycles": 1402, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "err_vs_real_max_lsb": 6.41, "err_vs_real_rms_lsb": 1.702, "c_real_max_abs": 10.215, "err_vs_real_max_rel_pct": 0.2451, "first_pair_cycle": 342, "last_block_accepted_cycle": 1346, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== saturate 20
+{"tb_cycles": 1402, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 1015, "overflow": 1, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "first_pair_cycle": 342, "last_block_accepted_cycle": 1346, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== hello 20 0 2
+{"tb_cycles": 1402, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "run2_cycles": 1402, "run2_blocks_total": 200, "first_pair_cycle": 342, "last_block_accepted_cycle": 1346, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== hello 100
+{"tb_cycles": 1562, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "first_pair_cycle": 422, "last_block_accepted_cycle": 1426, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== random 5
+{"tb_cycles": 1372, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "err_vs_real_max_lsb": 6.41, "err_vs_real_rms_lsb": 1.702, "c_real_max_abs": 10.215, "err_vs_real_max_rel_pct": 0.2451, "first_pair_cycle": 327, "last_block_accepted_cycle": 1331, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== random 200
+{"tb_cycles": 1762, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "err_vs_real_max_lsb": 6.41, "err_vs_real_rms_lsb": 1.702, "c_real_max_abs": 10.215, "err_vs_real_max_rel_pct": 0.2451, "first_pair_cycle": 522, "last_block_accepted_cycle": 1526, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== random 20 3
+{"tb_cycles": 1417, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "err_vs_real_max_lsb": 6.41, "err_vs_real_rms_lsb": 1.702, "c_real_max_abs": 10.215, "err_vs_real_max_rel_pct": 0.2451, "first_pair_cycle": 342, "last_block_accepted_cycle": 1346, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== random 100 5
+{"tb_cycles": 1569, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 0, "overflow": 0, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "err_vs_real_max_lsb": 6.41, "err_vs_real_rms_lsb": 1.702, "c_real_max_abs": 10.215, "err_vs_real_max_rel_pct": 0.2451, "first_pair_cycle": 422, "last_block_accepted_cycle": 1426, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}
+== saturate 100 2 2
+{"tb_cycles": 1594, "mismatches": 0, "done": true, "errors_reported": 0, "saturated_values": 1015, "overflow": 1, "overflow_ok": true, "err_vs_quantised_max_lsb": 0.5, "run2_cycles": 1593, "run2_blocks_total": 200, "first_pair_cycle": 422, "last_block_accepted_cycle": 1426, "axi_beats": 320, "axi_bursts": 11, "axi_read_beats": 626}

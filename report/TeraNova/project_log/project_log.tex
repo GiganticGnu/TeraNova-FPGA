@@ -38,6 +38,8 @@
 }
 
 \newcommand{\code}[1]{\texttt{#1}}
+\let\oldunderscore\_
+\renewcommand{\_}{\oldunderscore\allowbreak{}}
 \newcommand{\ok}{\textcolor{okgreen}{\textbf{Done}}}
 \newcommand{\open}{\textcolor{warnorange}{\textbf{Open}}}
 \newcommand{\blocked}{\textcolor{errred}{\textbf{Blocked}}}
@@ -71,7 +73,7 @@
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen \\
 \textbf{Student number}  & 4994817 \\
-\textbf{Period covered}  & 30 September -- 27 November 2026 \\
+\textbf{Period covered}  & 30 September -- 2 December 2026 \\
 \textbf{Platform}        & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
 \textbf{Tools}           & Vivado / Vitis / Vitis HLS 2025.1.1 \\
 \end{tabular}
@@ -99,7 +101,8 @@ This log records the work I carried out to take over the FPGA matrix-multiplicat
   \item running the ladder in the Vivado simulator (XSim), as the tutor asked;
   \item finding out, with a cycle-accurate model of the board, why the first rung-3 board run returned an all-zero result, and measuring how long each stage of the calculation takes;
   \item presenting the FPGA part at the Midterm Design Review, and following up its feedback;
-  \item a result writer that no longer waits after every tile (rung 5), simulated on the board model, in the ladder and in the Vivado ladder project.
+  \item a result writer that no longer waits after every tile (rung 5), simulated on the board model, in the ladder and in the Vivado ladder project;
+  \item three further rungs, all in simulation: a compute pipeline that takes a block pair every cycle (rung 6), a 128-bit writer (rung 7) and parallel loading of A and B (rung 8).
 \end{enumerate}
 
 All work was done in the workspace \code{C:\textbackslash PLD}; the files received from the previous group are kept unchanged in a separate folder.
@@ -123,14 +126,14 @@ Block design updated to the latest IP builds, validated without errors & \ok \\
 RTL (GHDL), HLS C and C/RTL co-simulation of the new data path & \ok \\
 Updated application compiled (against the old hardware export) & \ok \\
 Unused IP repository \code{Cezar\_repo} removed; all 148 IPs up to date & \ok \\
-Project under version control (GitHub, \code{GiganticGnu/TeraNova-FPGA}) & \ok \\
+Project under version control (GitHub, \code{GiganticGnu/\allowbreak TeraNova-FPGA}) & \ok \\
 Baseline measurement application written and tested in software & \ok{} (not yet built in Vitis) \\
 Build package and instructions for the licensed PC & \ok \\
 Simulation of the full PL path with the real \code{RAM\_INTERFACE} RTL & \ok{} (all runs PASS) \\
 Simulation report & \ok \\
 Faster partitioner (v5a, v5b) designed and simulated & \ok \\
 Baseline frozen as tag \code{baseline-1} & \ok \\
-Ladder rung 1: partitioner v5b in the design (\code{partitioner-v5b}) & \ok{} (simulated, validated) \\
+Ladder rung 1: partitioner v5b in the design (\code{partitioner-\allowbreak v5b}) & \ok{} (simulated, validated) \\
 Ladder rung 2: writer fix, HLS build and co-simulation (\code{writer-fix}) & \ok{} (simulated, validated) \\
 Ladder rung 3: partitioner v6 in the design (\code{partitioner-v6}) & \ok{} (simulated, validated) \\
 Ladder rung 4: burst data path, block design and application (\code{burst-datapath}) & \ok{} (simulated, validated) \\
@@ -141,14 +144,19 @@ Vivado simulation guide and rung simulation guide & \ok \\
 Rung 3 on the ZCU102 & \open{} (runs in 123\,\textmu s, but $C$ reads back as all zeros) \\
 Board model of rung 3: data check per stage and time per stage & \ok{} (design correct in simulation) \\
 Board measurement of the five rungs on the ZCU102 & \open \\
-Fixed-point data (replacing integers) as the next rung & \open{} (decided, not started) \\
+Fixed-point data (replacing integers) & \ok{} (rung 9, Q8.8, simulated 2 Dec; no block-design change yet) \\
 Midterm Design Review (FPGA part) presented & \ok \\
 Ladder rung 5: writer v3, no wait per tile (\code{writer-no-wait}) & \ok{} (simulated; block-design script ready, not yet run) \\
-Ladder in the Vivado project extended to six rungs & \ok{} (checked with GHDL; to be run in XSim) \\
+Ladder in the Vivado project extended to six rungs & \ok{} (run in XSim on 2 Dec: 8\,577 cycles, 85.76\,\textmu s on the board model) \\
 Review feedback: zero values and sparse matrix multiplication & \ok{} (researched, note written; not implemented) \\
+Rung 5 in the block design (\code{7\_writer\_v3.tcl}), pushed to \code{writer-no-wait} & \ok{} (2 Dec; not yet built) \\
+Rung 1 on the ZCU102 (Badr, tag \code{badr-zcu102-\allowbreak v5b-fixed}) & \ok{} (261\,\textmu s, no mismatches; with an accumulator fix) \\
+Ladder rungs 6--8 (pipelined compute, 128-bit writer, parallel load) & \ok{} (simulated, all tests pass; no block-design change yet) \\
+Ladder in the Vivado project extended to ten rungs & \ok{} (checked with GHDL; to be run in XSim) \\
+Ladder rung 9: fixed point Q8.8 (16-bit values) & \ok{} (simulated, bit-exact, 1\,402 cycles; no block-design change yet) \\
 \bottomrule
 \end{tabularx}
-\caption{Status on 27 November 2026.}
+\caption{Status on 2 December 2026.}
 \end{table}
 
 % ==================================================================
@@ -590,6 +598,61 @@ All checks pass: two runs back to back with one interrupt each, 504 bursts per r
 
 \textbf{Reports.} Simulation report (new section ``Writer v3'', ladder and XSim tables, abstract, conclusion), board guide (rung 5) and rung simulation guide (six rungs) updated; new \emph{Sparsity Note} on the review feedback.
 
+% ------------------------------------------------------------------
+\subsection{2 December 2026 -- Status check, Badr's board results, rungs 6--8}
+% ------------------------------------------------------------------
+\textbf{Repository.} My local branches matched GitHub; the work of 27 November was still uncommitted. I committed it on a new branch \code{writer-no-wait} (simulation, reports, sparsity note), ran \code{7\_writer\_v3.tcl} in Vivado (validation without errors, same address window) and pushed. I also ran the Vivado simulations for the tutor demo: the six-rung ladder (rung 5: 8\,577 cycles) and the rung-3 board model with writer v3 (85.76\,\textmu s).
+
+\textbf{Badr's work on GitHub.} Badr pushed two branches from \code{main}: \code{badr/fpga-baseline} (the verified hardware baseline) and \code{badr/\allowbreak interrupt-\allowbreak Version2} (interrupt fix, faster CPU writes into the BRAMs, and on 1 December ``preserve hardware-validated v5b accelerator implementation''). His tag \code{badr-zcu102-v5b-fixed} records rung 1 on the ZCU102: 261\,\textmu s, zero mismatches, three successful tests. On the board he had to add output holding registers to the accumulator, so that its result stays stable while the writer reads it. That fix is not yet on the ladder branches; the 261\,\textmu s is about 4\,\% below the simulated 272\,\textmu s, which still has to be explained (how the time was measured).
+
+\textbf{Decisions.} Until Badr has run all rungs on the board I only work on things that can be simulated. The PL clock stays at 100\,MHz for now. After researching further improvements (Sparsity Note and the analysis in this conversation), the next work is: a compute pipeline that takes a block pair every cycle, a 128-bit writer and parallel loading of A and B, each as a separate rung so that each can be measured on the board one at a time; fixed-point follows as rung 9, so that rungs 6--8 can still be checked exactly with integers.
+
+\textbf{What I did (simulation only).}
+\begin{itemize}[noitemsep]
+  \item \textbf{Rung 6, pipelined compute} (\code{sim\textbackslash steps\textbackslash 6\_pipelined\_compute}): partitioner v8 with a three-stage compute pipeline that issues a block pair every cycle; a four-stage pipelined multiplier (same ports, one pair per cycle, products modulo $2^{64}$, bit-identical results); an accumulator that adds one product per cycle and hands finished blocks over through a hold register (same idea as Badr's fix), with a \code{ready} that no longer depends on the writer. The partitioner alone could only hand out a pair every 4 cycles, so all three had to change together.
+  \item \textbf{Rung 7, writer v4} (\code{steps\textbackslash 7\_writer\_128}): 128-bit beats. It collects two neighbouring blocks so that every row is 10 values = 5 full, aligned beats; 1\,250 beats per run instead of 2\,500. New 128-bit AXI memory model that also checks alignment and 4\,KB boundaries.
+  \item \textbf{Rung 8, parallel load} (\code{steps\textbackslash 8\_parallel\_load}): partitioner v9 with a second AXI read port; A and B are read at the same time.
+  \item Ladder (\code{ladder.json}), Vivado ladder project (nine rungs, new rung cores and models), figures, and the reports.
+\end{itemize}
+
+\textbf{Results} (GHDL; ladder test set plus extra cases with $L = 5$, $L = 200$ and write back-pressure, all 2\,500/2\,500 correct):
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Rung} & \textbf{$L = 20$ (cycles)} & \textbf{vs previous} & \textbf{$L = 100$} & \textbf{vs baseline ($L = 20$)} \\
+\midrule
+5 Writer v3 & 8\,577 & -- & 8\,737 & 11.8$\times$ \\
+6 Pipelined compute & 5\,363 & 1.60$\times$ & 6\,101 & 18.9$\times$ \\
+7 Writer v4 (128-bit) & 3\,925 & 1.37$\times$ & 4\,420 & 25.8$\times$ \\
+8 Parallel load & 2\,675 & 1.47$\times$ & 3\,170 & 37.8$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Rungs 6--8 against rung 5. The nine-rung Vivado top level gives the same numbers (run in GHDL).}
+\end{table}
+After rung 8, loading (1\,279 cycles) and writing (1\,250 beats) take about the same time, both limited by 128 bits per cycle; the compute pipeline would need only 1\,000 cycles. Fixed-point values (8 per beat at 16 bits) attack exactly this. In the estimated end-to-end time (124\,\textmu s for rung 8) the CPU part (97\,\textmu s, estimated) is now larger than the PL part, so the board measurement of the CPU side matters most.
+
+One finding on the way: the multiplier first computed its 125 products every cycle, also when idle, which made the nine-rung simulation very slow. The product registers now only load valid data (a clock enable, which also saves power); the cycle counts are identical.
+
+\textbf{Reports.} Simulation report (new section ``Rungs 6--8'', phase figure, ladder and XSim tables, abstract, conclusion), rung simulation guide (nine rungs), board guide (rungs 6--8 listed, simulation only), this log; all documents also updated in the TeraNova Overleaf project.
+\subsection{2 December 2026 (evening) -- Rung 9: fixed-point numbers}
+% ------------------------------------------------------------------
+\textbf{Decision.} Go ahead with rung 9. The values of the real TeraNova matrices are still unknown, so I used the common general-purpose 16-bit format, signed \textbf{Q8.8} (range $-128$ to $+128$, steps of $1/256$), with the width and the fraction bits as generics so it can be changed once the real range is known. Rungs 6--8 are not pushed yet; I will push them together with rung 9.
+
+\textbf{What I did} (\code{sim\textbackslash steps\textbackslash 9\_fixed\_point}, simulation only):
+\begin{itemize}[noitemsep]
+  \item \textbf{Partitioner v10}: eight 16-bit values per 128-bit read beat (313 beats per matrix instead of 1\,250). With eight values per beat the old bank layout would get two writes into one bank in the same cycle, so each matrix now has 50 banks of depth 50 (bank $(r \bmod 5)\cdot10 + (c \bmod 10)$); a block is still read in one cycle. One write port per bank, so it can become LUT RAM.
+  \item \textbf{Multiplier v3}: exact 16$\times$16 products (one DSP48E2 each) in the same 4-stage pipeline. \textbf{Accumulator v3}: 48-bit sums, then rounded to nearest and saturated back to Q8.8; the rounding is free (the sum starts at half a step), and a sticky \code{overflow} output reports saturation.
+  \item \textbf{Writer v5}: collects a whole band (10 blocks = 5 rows of $C$ = 500 consecutive bytes) and writes it as 32 beats with byte strobes for the partial first and last beats; 320 beats for all of $C$ instead of 1\,250.
+  \item Test: \code{tb\_chain\_fx.vhd} and \code{run\_rtl\_fx.py}. Every result is compared bit for bit with a Python model of the same arithmetic, plus an accuracy measure against the exact real product. Data sets \code{hello}, \code{random} (real values in $[-1,1)$) and \code{saturate} (about 40\,\% of the results saturate). The ladder runner handles rung 9 with these checks (\code{"check": "fixed"} in \code{ladder.json}); rungs 0--8 re-run with identical numbers.
+  \item Vivado ladder project extended to ten rungs (fixed-point test data and expected result in \code{tn\_pkg}, new rung core and read model); run with GHDL at $L = 20$ and 100: identical to the ladder, all pass.
+\end{itemize}
+
+\textbf{Results.} All runs bit-exact, also with $L = 5$ and 200, write back-pressure and a second run without reset. PL run \textbf{2\,675 $\rightarrow$ 1\,402 cycles (1.91$\times$)} at $L = 20$ and 3\,170 $\rightarrow$ 1\,562 at $L = 100$: \textbf{72$\times$ faster than the baseline} (14.0\,\textmu s). Loading takes 342 cycles (was 1\,279); the writer is no longer a limit; the compute pipeline runs without a stall and its 1\,000 block pairs now set the pace. Accuracy with random data: at most 0.5 step from the exact product of the rounded inputs (only the final rounding), and at most 6.4 steps (0.25\,\% of the largest result) from the exact product of the original real data, almost all of it from rounding the inputs. Estimated end-to-end time 76\,\textmu s (rung 8: 124), not counting the conversion to and from Q8.8 on the CPU.
+
+\textbf{Reports.} Simulation report (new section ``Rung 9: fixed-point numbers'', ladder, XSim and phase figures, abstract, conclusion), rung simulation guide (ten rungs), board guide (rung 9 listed, simulation only), this log.
+
+
 % ==================================================================
 \section{Files created and modified}
 % ==================================================================
@@ -648,6 +711,18 @@ All checks pass: two runs back to back with one interrupt each, 504 bursts per r
 \code{sim\textbackslash rung3\_hw\textbackslash src\textbackslash axi\_ddr\_model.vhd}, \code{tb\_rung3\_hw.vhd} & Back-pressure option (\code{STALL\_PCT}), \code{WRITER} generic \\
 \code{sim\textbackslash vivado\textbackslash *} & Six rungs (27 Nov) \\
 \code{report\textbackslash TeraNova\textbackslash sparsity\_note\textbackslash *} & Note on the review feedback: zero values and sparse matrix multiplication \\
+\code{sim\textbackslash steps\textbackslash 6\_pipelined\_compute\textbackslash *} & Rung 6: partitioner v8, pipelined multiplier, streaming accumulator (2 Dec) \\
+\code{sim\textbackslash steps\textbackslash 7\_writer\_128\textbackslash RAM\_INTERFACE.vhd} & Rung 7: writer v4, 128-bit beats \\
+\code{sim\textbackslash steps\textbackslash 8\_parallel\_load\textbackslash *} & Rung 8: partitioner v9, two AXI read ports \\
+\code{sim\textbackslash steps\textbackslash results\_6\_8\textbackslash *} & Nine-rung top-level logs and extra test cases of rungs 6--8 \\
+\code{sim\textbackslash axi\_mem\_model128.vhd}, \code{tb\_chain\_axi\_w128.vhd}, \code{tb\_chain\_axi2.vhd} & 128-bit write model; ladder testbenches for rungs 7 and 8 \\
+\code{sim\textbackslash vivado\textbackslash src\textbackslash rung\_core\_axi\_w128.vhd}, \code{rung\_core\_axi2.vhd}, \code{axi\_mem\_model128\_v.vhd} & Vivado copies for rungs 7 and 8; project extended to nine rungs \\
+\code{sim\textbackslash make\_phase\_figure.py} & Phases of rungs 4--9 (figure in the simulation report) \\
+\code{sim\textbackslash steps\textbackslash 9\_fixed\_point\textbackslash *} & Rung 9: partitioner v10, multiplier v3, accumulator v3, port splitter, writer v5 (Q8.8) \\
+\code{sim\textbackslash tb\_chain\_fx.vhd}, \code{run\_rtl\_fx.py} & Rung 9 testbench; data sets, fixed-point model and accuracy measure \\
+\code{sim\textbackslash steps\textbackslash results\_9\textbackslash *} & Rung 9 extra cases; ten-rung top-level logs \\
+\code{sim\textbackslash vivado\textbackslash src\textbackslash rung\_core\_fx.vhd}, \code{axi\_rd\_mem\_model\_fx\_v.vhd}, \code{tn\_pkg.vhd} & Vivado copy of rung 9 and its Q8.8 test data; project extended to ten rungs \\
+\code{sim\textbackslash run\_ladder.py}, \code{ladder.json}, \code{make\_ladder\_figures.py} & Rung 9 with the fixed-point checks; CPU estimate for 2-byte values \\
 \midrule
 \code{backup\textbackslash *} & Old partitioner VHDL and \code{RAM\_INTERFACE} IP \\
 \code{backup\textbackslash S7\_integration*\_2026-10-07} & Full copies of the Vivado project and Vitis workspace (7 Oct) \\
@@ -691,13 +766,36 @@ Writer v3 as hand-written RTL, not HLS & The HLS writer waits per call (= per bl
 Writer v3 keeps the cell name \code{RAM\_INTERFACE\_0} and all port names & Every testbench, the ILA probes and the application stay unchanged; the block-design script can restore the connections automatically. \\
 Rung 5 on top of rung 4 (cumulative), compared on the rung-3 board model as well & The ladder stays cumulative for the board runs; the board model is where the per-tile wait was found and gives the like-for-like comparison. \\
 Sparse multiplication: research first, no implementation & Whether it helps depends entirely on the real matrices, which we have not seen yet. \\
+Only simulation work until Badr has run all rungs on the board & Board-dependent work (CPU times, clock changes) needs measured numbers first. \\
+PL clock stays at 100\,MHz & Raising it needs licensed builds and timing reports; the rungs give gains without it. \\
+Pipelined compute, 128-bit writer and parallel load as three separate rungs (6, 7, 8) & One change per rung, so each can be measured on the board on its own. \\
+Fixed-point after these, as rung 9 & With integers every result of rungs 6--8 can still be checked bit for bit; the data width is a separate, easier step afterwards. \\
+Q8.8 as the first fixed-point format, width and fraction bits as generics & The real value range is unknown; Q8.8 is the common general-purpose 16-bit format, and the generics let us change it with one line. \\
+Round to nearest and saturate, only at the end & Products and sums stay exact (48-bit accumulator), so the result is the correctly rounded exact product; saturating instead of wrapping keeps an overflow close to the right value, and the \code{overflow} flag reports it. \\
+Rung 9 checked bit for bit against a model of the fixed-point arithmetic & Comparing with the integer results of rungs 0--8 is not possible; a bit-exact model still proves the hardware, and a separate accuracy measure shows the cost of the format. \\
 \bottomrule
 \end{longtable}
 
 % ==================================================================
 \section{Open issues and next steps}
 % ==================================================================
-\emph{Status 27 November.}
+\emph{Status 2 December (evening).} Rung 9 is done in simulation (item 3 below).
+\begin{enumerate}[noitemsep]
+  \item \textbf{Push}: rungs 6--9 in one go (simulation sources, Vivado ladder project, reports, \code{results\_6\_8} and \code{results\_9} logs with \code{git add -f}).
+  \item \textbf{Vivado runs}: \code{create\_ladder\_project.tcl} now has ten rungs; expected 1\,402 cycles for rung 9 at $L = 20$ (1\,562 at $L = 100$).
+  \item \textbf{Real value range}: ask TeraNova (or check the group's RCWA data) what range the matrix values have, and pick \code{FRAC} so that the largest result fits; the same matrices also answer the sparsity question.
+  \item \textbf{Next PL steps}, if more speed is needed: start computing before loading has finished (up to about 300 cycles), or a second multiplier for two block pairs per cycle (about 500 cycles).
+  \item \textbf{Board}: block-design scripts for rungs 6--9 once rungs 1--5 have run on the board; the application then stores $A$, $B$, $C$ as \code{int16\_t} in 16-byte aligned buffers and converts to and from Q8.8.
+\end{enumerate}
+\emph{Status 2 December.}
+\begin{enumerate}[noitemsep]
+  \item \textbf{With Badr}: bring his accumulator fix (holding registers) into the rung branches and the simulation sources and re-run the ladder; ask how the 261\,\textmu s of rung 1 was measured; build and run rungs 2--5 in order.
+  \item \textbf{Vivado runs}: \code{create\_ladder\_project.tcl} now has nine rungs; expected 2\,675 cycles for rung 8 at $L = 20$.
+  \item \textbf{Rung 9, fixed-point}: start with 16-bit values and 48-bit accumulators (fits one DSP48E2 per product), width as a setting; test against an exact reference with an error measure instead of bit-exact. Eight values per 128-bit beat cut loading and writing by about 4$\times$.
+  \item \textbf{Later}: start computing before loading has finished; block-design scripts for rungs 6--8 once rungs 1--5 have run on the board.
+  \item \textbf{Sparsity}: unchanged, measure real matrices first.
+\end{enumerate}
+\emph{Status 27 November.} Item 2 (Vivado runs) done on 2 December; rung 5 is in the block design but not yet built.
 \begin{enumerate}[noitemsep]
   \item \textbf{Rung 5 into the design}: make branch \code{writer-no-wait} from \code{burst-datapath}, run \code{7\_writer\_v3.tcl} (Vivado 2025.1.1), check validation, commit; Badr builds it (check WNS $\geq 0$; the writer's 25-to-1 multiplexer has not been through synthesis yet).
   \item \textbf{Vivado runs for the tutor}: \code{create\_ladder\_project.tcl} (six rungs) and \code{create\_writer\_v3\_project.tcl}; expected 8\,577 cycles for rung 5 at $L = 20$ and 85.76\,\textmu s on the board model.

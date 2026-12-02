@@ -15,21 +15,21 @@ R = json.load(open(os.path.join(HERE, 'ladder_results.json')))
 C = json.load(open(os.path.join(HERE, 'ladder.json')))
 OUT = os.environ.get('FIG_OUT', os.path.join(HERE, '..', 'report', 'simulation_report', 'figures', ''))
 os.makedirs(OUT, exist_ok=True)
-labels = ['0 Baseline', '1 Partitioner\nv5b', '2 Writer\nfix', '3 Partitioner\nv6', '4 Burst\ndata path', '5 Writer v3\n(no tile wait)'][:len(R)]
+labels = ['0 Baseline', '1 Partitioner\nv5b', '2 Writer\nfix', '3 Partitioner\nv6', '4 Burst\ndata path', '5 Writer v3\n(no tile wait)', '6 Pipelined\ncompute', '7 Writer v4\n(128-bit)', '8 Parallel\nload', '9 Fixed point\n(Q8.8)'][:len(R)]
 
 # ---- Figure: PL run time per rung, nominal and stress latency ---------------
 nom = [r['cycles_nominal'] / 100.0 for r in R]
 st = [r['cycles_stress'] / 100.0 for r in R]
-fig, ax = plt.subplots(figsize=(6.3, 2.6))
-x = range(len(R)); w = 0.36
+fig, ax = plt.subplots(figsize=(7.2, 3.0))
+x = range(len(R)); w = 0.38
 ax.yaxis.grid(True, color=GRID, lw=0.6); ax.set_axisbelow(True)
 b1 = ax.bar([i - w / 2 - 0.01 for i in x], nom, w, color=BLUE, label='L = %d cycles (nominal)' % C['nominal_latency'])
 b2 = ax.bar([i + w / 2 + 0.01 for i in x], st, w, color=ORANGE, label='L = %d cycles (stress)' % C['stress_latency'])
 for i, v in enumerate(nom):
-    ax.text(i - w / 2 - 0.01, v + 12, '%.0f' % v, ha='center', va='bottom', fontsize=7.5, color=INK)
+    ax.text(i - w / 2 - 0.01, v + 12, '%.0f' % v, ha='center', va='bottom', fontsize=5.8, color=INK)
 for i, v in enumerate(st):
-    ax.text(i + w / 2 + 0.01, v + 12, '%.0f' % v, ha='center', va='bottom', fontsize=7.5, color=INK2)
-ax.set_xticks(list(x)); ax.set_xticklabels(labels, fontsize=8)
+    ax.text(i + w / 2 + 0.01, v + 12, '%.0f' % v, ha='center', va='bottom', fontsize=5.8, color=INK2)
+ax.set_xticks(list(x)); ax.set_xticklabels([l.replace('\n', ' ') for l in labels], fontsize=7, rotation=35, ha='right', rotation_mode='anchor')
 ax.set_ylabel('PL run time (µs, 100 MHz)'); ax.set_ylim(0, 1150)
 ax.tick_params(axis='x', length=0)
 ax.legend(frameon=False, fontsize=8, loc='upper right')
@@ -41,8 +41,9 @@ def cpu(mode):
     if mode == 'single':
         return 10000 * est['t_bram_write_ns'] / 1000.0, 2500 * est['t_plddr_read_ns'] / 1000.0
     lines = lambda b: (b + 63) // 64
-    load = 2 * lines(20000) * est['t_cache_line_ns'] / 1000.0
-    rb = lines(20000) * est['t_cache_line_ns'] / 1000.0 + 2500 * est['t_ddr_read_ns'] / 1000.0
+    nb = 2500 * (2 if mode == 'burst16' else 8)          # bytes per matrix
+    load = 2 * lines(nb) * est['t_cache_line_ns'] / 1000.0
+    rb = lines(nb) * est['t_cache_line_ns'] / 1000.0 + 2500 * est['t_ddr_read_ns'] / 1000.0
     return load, rb
 fig, ax = plt.subplots(figsize=(6.3, 2.7))
 ax.xaxis.grid(True, color=GRID, lw=0.6); ax.set_axisbelow(True)

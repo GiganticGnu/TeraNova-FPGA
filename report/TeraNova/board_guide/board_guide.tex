@@ -89,7 +89,7 @@
 \vspace{2cm}
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen (4994817) \\
-\textbf{Version}         & 30 October 2026, updated 12 and 27 November 2026 \\
+\textbf{Version}         & 30 October 2026, updated 12 and 27 November, 2 December 2026 (rungs 6--9) \\
 \textbf{Board}           & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
 \textbf{Tools}           & Vivado / Vitis 2025.1.1, git, PuTTY \\
 \textbf{Repository}      & \code{github.com/GiganticGnu/TeraNova-FPGA}, at \code{C:\bs PLD} \\
@@ -119,9 +119,14 @@ The accelerator is being improved step by step. Every step is one \emph{rung} of
 3 & \code{partitioner-v6} & Partitioner copies A and B on chip once, reuses them 10$\times$ & baseline & 101\,\textmu s \\
 4 & \code{burst-datapath} & PL reads A/B from and writes C to the processor's DDR; no BRAMs & burst & 101\,\textmu s \\
 5 & \code{writer-no-wait} & Result writer no longer waits after every tile, only at the end (writer v3) & burst & 86\,\textmu s \\
+\midrule
+6 & \textit{simulation only} & Compute pipeline takes a block pair every cycle & burst & 54\,\textmu s \\
+7 & \textit{simulation only} & Writer with 128-bit beats (two values per beat) & burst & 39\,\textmu s \\
+8 & \textit{simulation only} & A and B loaded in parallel through two HP ports & burst & 27\,\textmu s \\
+9 & \textit{simulation only} & Fixed point Q8.8: 16-bit values, $A$, $B$, $C$ stored as \code{int16\_t} & burst & 14\,\textmu s \\
 \bottomrule
 \end{tabularx}
-\caption{The six rungs. ``PL time'' is the simulated start-to-\code{done} time at 100\,MHz for the nominal memory latency (Section~\ref{sec:expected} gives the full expected range). The application is already the right one on every branch.}
+\caption{The rungs. Rungs 0--5 can be built and run with this guide. Rungs 6--9 exist in simulation only (2 December); their block-design scripts and branches follow once rungs 1--5 have run on the board, and this guide will then get their steps. ``PL time'' is the simulated start-to-\code{done} time at 100\,MHz for the nominal memory latency (Section~\ref{sec:expected} gives the full expected range). The application is already the right one on every branch.}
 \label{tab:rungs}
 \end{table}
 

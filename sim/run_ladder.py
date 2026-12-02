@@ -8,6 +8,9 @@ Steps are defined in ladder.json and are cumulative: each step inherits the
 sources of the previous one and overrides only the slots it names.
 For every step:
   * correctness: helloworld data, random 64-bit data, restart without reset
+    (fixed-point steps, 'check': 'fixed': Q8.8 data checked bit for bit against
+    a model of the fixed-point arithmetic, plus a saturation run and an
+    accuracy measure against the exact real product; see run_rtl_fx.py)
   * PL run time (start -> done, real RAM_INTERFACE RTL) at the nominal and
     the stress write-response latency L
   * gain against the previous step and against the baseline
@@ -53,24 +56,33 @@ def run_step(st, src):
     shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     for f in files_of(src):
         shutil.copy(f, d)
-    for f in ['run_perf.py', 'run_rtl.py']: shutil.copy(f, d)
+    for f in ['run_perf.py', 'run_rtl.py', 'run_rtl_fx.py']: shutil.copy(f, d)
     os.chdir(d); sys.path.insert(0, d)
-    for m in ['run_perf', 'run_rtl']: sys.modules.pop(m, None)
-    import run_perf, run_rtl
+    for m in ['run_perf', 'run_rtl', 'run_rtl_fx']: sys.modules.pop(m, None)
+    import run_perf, run_rtl, run_rtl_fx
+    fixed = st.get('check') == 'fixed'
+    rr = run_rtl_fx if fixed else run_rtl
     A, B = run_perf.data('hello')
     open('a_b.hex', 'w').write(''.join('%016X\n' % v for v in A + B))
     sh(['ghdl', '-i'] + OPT + sorted(glob.glob('*.vhd')))
     sh(['ghdl', '-m'] + OPT + ['tb_chain_rtl'])
     res = {'id': st['id'], 'name': st['name'], 'git': st['git'], 'sources': src,
            'cpu_mode': st.get('cpu_mode', 'single')}
-    p = run_rtl.run('hello', LN, 0);        res['nominal'] = p
-    q = run_rtl.run('random', LN, 0);       res['random'] = q
-    r = run_rtl.run('hello', LN, 0, 2);     res['restart'] = r
-    s = run_rtl.run('hello', LS, 0);        res['stress'] = s
-    ok = (p['mismatches'] == 0 and q['mismatches'] == 0 and r['mismatches'] == 0 and s['mismatches'] == 0
-          and p['done'] and q['done'] and s['done'] and r.get('run2_done') and r.get('run2_blocks_total') == 200
+    p = rr.run('hello', LN, 0);        res['nominal'] = p
+    q = rr.run('random', LN, 0);       res['random'] = q
+    r = rr.run('hello', LN, 0, 2);     res['restart'] = r
+    s = rr.run('hello', LS, 0);        res['stress'] = s
+    runs = [p, q, r, s]
+    if fixed:
+        t = rr.run('saturate', LN, 0); res['saturate'] = t
+        runs.append(t)
+    ok = (all(x['mismatches'] == 0 and x['done'] for x in runs)
+          and r.get('run2_done') and r.get('run2_blocks_total') == 200
           and q['tb_cycles'] == p['tb_cycles'] and r.get('run2_cycles') == p['tb_cycles']
-          and sum(x.get('errors_reported', 0) for x in (p, q, r, s)) == 0)
+          and sum(x.get('errors_reported', 0) for x in runs) == 0)
+    if fixed:
+        ok = ok and all(x['overflow_ok'] for x in runs) and res['saturate']['saturated_values'] > 0
+        res['accuracy'] = {k: q[k] for k in q if k.startswith('err_') or k == 'c_real_max_abs'}
     res['pass'] = bool(ok)
     res['cycles_nominal'] = p['tb_cycles']
     res['cycles_stress'] = s['tb_cycles']
@@ -87,8 +99,9 @@ def cpu_us(mode):
         load = 10000 * e['t_bram_write_ns'] / 1000.0          # 2 x 2500 values, 2 x 32-bit writes each
         back = 2500 * e['t_plddr_read_ns'] / 1000.0
     else:
-        load = (2 * 20000 / 64) * e['t_cache_line_ns'] / 1000.0                       # flush A and B
-        back = (20000 / 64) * e['t_cache_line_ns'] / 1000.0 + 2500 * e['t_ddr_read_ns'] / 1000.0  # invalidate + read C
+        nb = 2500 * (2 if mode == 'burst16' else 8)                  # bytes per matrix (16-bit or 64-bit values)
+        load = (2 * nb / 64) * e['t_cache_line_ns'] / 1000.0                          # flush A and B
+        back = (nb / 64) * e['t_cache_line_ns'] / 1000.0 + 2500 * e['t_ddr_read_ns'] / 1000.0     # invalidate + read C
     return load, back
 
 def table(results):

@@ -75,7 +75,7 @@
 \begin{tabular}{@{}ll@{}}
 \textbf{Author}          & Kai Janssen \\
 \textbf{Student number}  & 4994817 \\
-\textbf{Date}            & 29 October 2026, updated 30 October, 12 and 27 November 2026 \\
+\textbf{Date}            & 29 October 2026, updated 30 October, 12 and 27 November, 2 December 2026 \\
 \textbf{Platform}        & AMD ZCU102 (Zynq UltraScale+ \code{xczu9eg-ffvb1156-2-e}) \\
 \textbf{Tools}           & GHDL 4.1.0; Vivado simulator (XSim) 2025.1.1; Vitis HLS 2025.1.1 (C simulation, C/RTL co-simulation) \\
 \end{tabular}
@@ -92,6 +92,10 @@ While the ZCU102 board is not available, I simulated every part of the accelerat
 \smallskip\noindent\textbf{Update 12 November.} The whole ladder now also runs in the Vivado simulator (XSim), all five rungs side by side, with cycle counts identical to GHDL (Section~\ref{sec:xsim}). On the board, rung~3 finished in 123\,\textmu s but returned an all-zero result. A new testbench that models the board build of rung~3 (address map, block-design glue, two runs, DDR4 address decoding) shows that the design itself computes the correct result, shows what each possible fault would look like, and gives the time of every stage of one run (Section~\ref{sec:rung3hw}): 120.5\,\textmu s on the PL, of which 25.1\,\textmu s on-chip copy and 94.2\,\textmu s multiply and accumulate, against an estimated 1.5\,ms for the CPU to load the BRAMs and 0.75\,ms to read the result back.
 
 \smallskip\noindent\textbf{Update 27 November.} The board model showed that the result writer still waited for the write responses of every $5\times5$ tile before it accepted the next one, so the PL time grew by about $100\times L$. Rung~5 replaces it by \emph{writer v3}, hand-written RTL with the same ports, which only counts the responses and waits once, at the end of the run (Section~\ref{sec:writerv3}). On the rung-3 board model at the board's latency of about 40 cycles the PL time drops from 120.5 to \textbf{85.8\,\textmu s (1.41$\times$)}, and the accumulator never waits for the writer any more. In the ladder (on top of rung~4) the PL run goes from 10\,073 to \textbf{8\,577 cycles} at $L = 20$ and from 18\,153 to 8\,737 cycles at $L = 100$: the run time is now almost independent of the memory latency, and the PL runs \textbf{11.8$\times$} faster than the baseline. All tests pass, also with 30\,\% random AXI back-pressure and with the outstanding-burst limit reached. The multiplier now sets the pace (one block pair every 6 cycles).
+
+\smallskip\noindent\textbf{Update 2 December.} Three more rungs, each one change and each passing all tests (Section~\ref{sec:rungs678}). Rung~6 makes the whole compute pipeline (partitioner output, multiplier, accumulator) accept a block pair every clock cycle: \textbf{8\,577 $\rightarrow$ 5\,363 cycles}. The writer is then the limit, so rung~7 gives it 128-bit beats (two values per beat, 1\,250 beats instead of 2\,500): \textbf{3\,925 cycles}. Rung~8 loads A and B at the same time through two AXI read ports: \textbf{2\,675 cycles}. Together 3.2$\times$ faster than rung~5 and \textbf{37.8$\times$ faster than the baseline} on the PL (26.8\,\textmu s at 100\,MHz). Loading and writing now take about the same time and are both limited by moving 128 bits per cycle, which is what fixed-point numbers (the next rung) will reduce.
+
+\smallskip\noindent\textbf{Update 2 December, rung 9.} Rung~9 replaces the 64-bit integers by 16-bit fixed-point numbers (signed Q8.8, a generic; Section~\ref{sec:rung9}). A read or write beat now carries eight values, the multiplier needs one DSP per product, and the result is rounded and saturated. The PL run drops to \textbf{1\,402 cycles (14.0\,\textmu s, 72$\times$ faster than the baseline)}. All results are bit-exact against a model of the fixed-point arithmetic; against the exact real product the error is at most 0.25\,\% of the largest result, almost all of it from rounding the inputs. The compute pipeline (1\,000 block pairs) is now the limit.
 \end{abstract}
 
 \setcounter{tocdepth}{1}
@@ -431,18 +435,22 @@ After every change the complete PL data path is simulated again with \code{run\_
 3 & Partitioner v6: on-chip copy, 10$\times$ reuse (\code{partitioner-v6}) & 10\,052 & 2.69$\times$ & 18\,052 & \pass \\
 4 & Burst data path via \code{S\_AXI\_HP0} (\code{burst-datapath}) & 10\,073 & 1.00$\times$ & 18\,153 & \pass \\
 5 & Writer v3: no wait per tile (\code{writer-no-wait}) & 8\,577 & 1.17$\times$ & 8\,737 & \pass \\
+6 & Pipelined compute: a block pair every cycle (\code{pipelined-compute}) & 5\,363 & 1.60$\times$ & 6\,101 & \pass \\
+7 & Writer v4: 128-bit beats (\code{writer-128}) & 3\,925 & 1.37$\times$ & 4\,420 & \pass \\
+8 & A and B loaded in parallel, two read ports (\code{parallel-load}) & 2\,675 & 1.47$\times$ & 3\,170 & \pass \\
+9 & Fixed point Q8.8, 16-bit values (\code{fixed-point}) & 1\,402 & 1.91$\times$ & 1\,562 & \pass \\
 \midrule
- & \textbf{Rung 5 against the baseline} & \textbf{11.8$\times$} & & \textbf{11.6$\times$} & \\
+ & \textbf{Rung 9 against the baseline} & \textbf{72.2$\times$} & & \textbf{65.0$\times$} & \\
 \bottomrule
 \end{tabularx}
-\caption{PL run time (start to \code{done}, clock cycles at 100\,MHz) after every rung. Each rung contains all earlier ones. The cycle counts are identical for both data sets and for the second run without reset.}
+\caption{PL run time (start to \code{done}, clock cycles at 100\,MHz) after every rung. Each rung contains all earlier ones. The cycle counts are identical for both data sets and for the second run without reset. Rungs 0--8 compute with 64-bit integers and are checked exactly; rung~9 computes in Q8.8 fixed point and is checked bit for bit against a model of that arithmetic (Section~\ref{sec:rung9}).}
 \label{tab:ladder}
 \end{table}
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/ladder_pl.pdf}
-\caption{PL run time per rung at the nominal and the stress write-response latency. Rung~1's writer cannot keep up above $L = 37$; rung~2 removes that. Rungs 3 and 4 are fast enough for the writer's per-tile wait to show again at $L = 100$; rung~5 removes it.}
+\caption{PL run time per rung at the nominal and the stress write-response latency. Rung~1's writer cannot keep up above $L = 37$; rung~2 removes that. Rungs 3 and 4 are fast enough for the writer's per-tile wait to show again at $L = 100$; rung~5 removes it. Rungs 6--9 are shown in more detail in Figure~\ref{fig:phases}.}
 \label{fig:ladder}
 \end{figure}
 
@@ -460,31 +468,182 @@ Up to rung~3 the CPU writes A and B into four block RAMs, as 10\,000 single 32-b
 For this rung the testbench (\code{tb\_chain\_axi.vhd}) has a second memory model, \code{axi\_rd\_}\allowbreak\code{mem\_model.vhd}. It is an AXI4 read slave with a configurable read latency, and it also checks the protocol rules (16-byte beats, INCR bursts, alignment, no burst across 4\,KB). Because a beat carries two elements, loading the 2\,500 beats takes as long as loading 2\,500 element pairs from block RAM in rung~3. The PL run time is therefore almost unchanged: 10\,073 cycles (+21) at $L = 20$ and 18\,153 (+101) at $L = 100$. The read latency is paid once per burst, not once per element.
 
 \subsection{Estimated end-to-end time}
-What the user waits for is the PL run time \emph{plus} the CPU's work to move the data in and out. That CPU work cannot be simulated, so Figure~\ref{fig:e2e} uses estimates (\code{cpu\_estimates} in \code{ladder.json}). For rungs 0--3 these are 150\,ns per BRAM write and 300\,ns per PL-DDR4 read, the midpoints of the analysis report. For rung~4 they are 50\,ns per 64-byte cache line that is flushed or invalidated, plus 20\,ns per cached read. The estimates will be replaced by the latency probes and cache timings that the measurement applications print on the board.
+What the user waits for is the PL run time \emph{plus} the CPU's work to move the data in and out. That CPU work cannot be simulated, so Figure~\ref{fig:e2e} uses estimates (\code{cpu\_estimates} in \code{ladder.json}). For rungs 0--3 these are 150\,ns per BRAM write and 300\,ns per PL-DDR4 read, the midpoints of the analysis report. For rung~4 they are 50\,ns per 64-byte cache line that is flushed or invalidated, plus 20\,ns per cached read; from rung~9 on the values are 2 bytes instead of 8, so there are four times fewer cache lines. The estimates will be replaced by the latency probes and cache timings that the measurement applications print on the board.
 
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/ladder_e2e.pdf}
-\caption{Estimated time for one multiplication including the CPU's data movement. Hatched parts are estimates, blue parts are simulated. Rungs 1--3 only shorten the PL part; rung~4 removes most of the CPU part; rung~5 shortens the PL part again.}
+\caption{Estimated time for one multiplication including the CPU's data movement. Hatched parts are estimates, blue parts are simulated. Rungs 1--3 only shorten the PL part; rung~4 removes most of the CPU part; rungs 5--8 shorten the PL part again; rung~9 shortens both.}
 \label{fig:e2e}
 \end{figure}
 
-With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\,ms to 2.4\,ms, because the CPU's 10\,000 BRAM writes and 2\,500 slow reads remain. Rung~4 brings it to about 0.2\,ms, 16$\times$ less than the baseline, and rung~5 to 183\,\textmu s (17.9$\times$). That is in the same range as the processor doing the whole multiplication itself, estimated at 0.1--0.2\,ms. Whether the accelerator is actually faster than the processor can therefore only be decided by the board measurement of rung~4.
+With these estimates, rungs 1--3 only reduce the end-to-end time from about 3.3\,ms to 2.4\,ms, because the CPU's 10\,000 BRAM writes and 2\,500 slow reads remain. Rung~4 brings it to about 0.2\,ms, 16$\times$ less than the baseline, rung~5 to 183\,\textmu s (17.9$\times$) rung~8 to 124\,\textmu s (26.4$\times$) and rung~9 to 76\,\textmu s (43.1$\times$, without the conversion to and from fixed point). From rung~6 on, the estimated CPU part (97\,\textmu s) is larger than the PL part, so the board measurement of the CPU side becomes the most important unknown. That is in the same range as the processor doing the whole multiplication itself, estimated at 0.1--0.2\,ms. Whether the accelerator is actually faster than the processor can therefore only be decided by the board measurement of rung~4.
 
 \subsection{Rung 5: a writer that does not wait per tile}
 After rung~4 the writer was the limit again (one block every 74--75 cycles, while the multiplier and accumulator could deliver one every 60). The HLS writer of rung~2 still collected the five write responses of each block before it accepted the next block, so every block paid one full write-response latency. Writer v3 (Section~\ref{sec:writerv3}) only counts the responses and waits for them once, at the end of the run. In the ladder it brings rung~4 from 10\,073 to \textbf{8\,577 cycles} at $L = 20$, and from 18\,153 to \textbf{8\,737 cycles} at $L = 100$ (2.08$\times$). The monitors show why: a block pair now leaves the partitioner every 6 cycles without exception (minimum and maximum interval 6), an output block every 60 cycles, and the accumulator waits 0 cycles for the writer (1\,873 before).
 
-\subsection{What limits rung 5, and what could come next}
+\subsection{What limited rung 5}
 \begin{itemize}[noitemsep]
-  \item \textbf{Loading} (2\,529 cycles, 29\,\% of the run): a second read port, so that A and B are loaded in parallel, would halve it.
-  \item \textbf{The multiplier} (5 busy cycles plus one handshake cycle per block pair, 6\,000 cycles in total): it is now the pace-setter. A multiplier that accepts a new pair every cycle would shorten the compute phase up to 6$\times$; this goes together with the move to fixed-point numbers, which changes the multiplier anyway.
-  \item \textbf{The writer} is no longer a limit below $L \approx 190$ cycles (Section~\ref{sec:writerv3}).
+  \item \textbf{Loading} (2\,529 cycles, 29\,\% of the run): A and B were read one after the other through one read port.
+  \item \textbf{The compute pipeline} (6\,000 cycles): the multiplier needed 5 busy cycles plus one handshake cycle per block pair, and the partitioner could only hand out a pair every 4 cycles anyway (read, capture and output states per pair).
+  \item \textbf{The writer} was no longer a limit below $L \approx 190$ cycles (Section~\ref{sec:writerv3}), but it still sends one 64-bit value per beat: once the compute pipeline is faster, it becomes the limit.
 \end{itemize}
+Rungs 6--8 take these on one at a time (Section~\ref{sec:rungs678}).
+
+% ==================================================================
+\section{Rungs 6--8: a block pair every cycle, wider writes, parallel loading}\label{sec:rungs678}
+% ==================================================================
+Each rung is one change, has its own branch name and was simulated against the rung before it with the full ladder test set: \code{helloworld} and random 64-bit data, a second run without reset, and $L = 20$ and $L = 100$. All 2\,500 values are compared bit for bit with the exact product. The fixed-point step is deliberately left for a later rung, so that these results still have an exact check.
+
+\subsection{Rung 6: pipelined compute}
+Sources in \code{sim\textbackslash steps\textbackslash 6\_pipelined\_compute}. Three blocks change together, because the gain only appears when all of them accept one item per cycle:
+\begin{itemize}[noitemsep]
+  \item \textbf{Partitioner v8}: the compute side becomes a three-stage pipeline (block counters $\rightarrow$ registered bank read $\rightarrow$ output register) that issues a new block pair every cycle. All stages move on one enable that is low only while an output waits for the multiplier, and the bank reads are gated by the same enable, so a stalled pipeline never loses a value. Loading is unchanged from v7.
+  \item \textbf{Multiplier} (\code{MatMul5x5\_PAR\_IF}, same entity and ports): four pipeline stages (input registers, 125 products, an extra product register that Vivado can move into the DSP pipeline, five-term sums). Latency 4 cycles, throughput one block pair per cycle; \code{ready} is the pipeline enable.
+  \item \textbf{Accumulator} (same entity and ports): adds one product per cycle without gaps. A finished block is copied into an output (hold) register and the next block starts in the very next cycle. $C$ comes from the hold register, so it stays stable until the writer has taken it, the same principle as Badr's hardware fix on his branch. Its \code{ready} depends only on its own registers, which cuts the ready chain from the writer back to the partitioner (shorter timing paths).
+\end{itemize}
+The chain only ever outputs the low 64 bits of each sum, and those depend only on the low 64 bits of each product. The new multiplier and accumulator therefore compute modulo $2^{64}$ (64-bit products and sums), bit-identical to the original 128-bit versions; the exact comparison of all results confirms this.
+
+\textbf{Result: 8\,577 $\rightarrow$ 5\,363 cycles (1.60$\times$).} Block pairs now leave the partitioner up to every cycle, but on average every 2.7 cycles: an output block every 10 cycles is more than writer v3 can take (one block per 28 cycles: 25 beats plus overhead). The writer is the limit.
+
+\subsection{Rung 7: writer v4, 128-bit beats}
+Source: \code{sim\textbackslash steps\textbackslash 7\_writer\_128\textbackslash RAM\_INTERFACE.vhd}, the same entity with a 128-bit AXI data port. A row of one $5\times5$ block is 40 bytes and starts on an odd value half of the time, so with 128-bit beats it would need three beats, the first or last only half used. Blocks arrive in the order $(i, j)$ with $j$ fastest, so blocks $j$ and $j+1$ ($j$ even) lie next to each other in $C$: together, each of their five rows is ten values, 80 bytes, exactly five full 16-byte beats, and always 16-byte aligned. Writer v4 therefore collects two blocks (collect buffer) while the previous pair is written (send buffer): 25 beats per pair of blocks instead of 50. Everything else is as writer v3: responses are only counted, at most 16 bursts in flight, rows split at a 4\,KB boundary, \code{done} after the last response. The testbench uses a 128-bit version of the AXI memory model that also checks the beat size, 16-byte alignment and 4\,KB boundaries.
+
+\textbf{Result: 5\,363 $\rightarrow$ 3\,925 cycles (1.37$\times$)}, with 1\,250 write beats in 254 bursts (was 2\,500 in 504).
+
+\subsection{Rung 8: A and B loaded in parallel}
+Source: \code{sim\textbackslash steps\textbackslash 8\_parallel\_load\textbackslash matrix\_partitioner\_B\_v9.vhd}. Partitioner v9 has a second AXI4 read master (\code{m\_axi\_rd2}): A is read through the first, B through the second, each with its own address generator and its own write path into its 25 banks, so both matrices arrive at the same time. On the board this means a second \code{S\_AXI\_HP} port; two 128-bit ports at 100\,MHz need 3.2\,GB/s together, well within the PS DDR4. In the testbench each port has its own read memory model with the same contents.
+
+\textbf{Result: 3\,925 $\rightarrow$ 2\,675 cycles (1.47$\times$)}; loading takes 1\,279 instead of 2\,529 cycles.
+
+\subsection{Where the time goes now}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/ladder_phases.pdf}
+\caption{Phases of one PL run for rungs 4--9 ($L = 20$): loading A and B (start to first block pair), compute and writing (first block pair to last output block, the two overlap), and the last writes until \code{done}.}
+\label{fig:phases}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Monitor ($L = 20$)} & \textbf{Rung 5} & \textbf{Rung 6} & \textbf{Rung 7} & \textbf{Rung 8} \\
+\midrule
+PL run (cycles) & 8\,577 & 5\,363 & 3\,925 & 2\,675 \\
+Loading A and B (cycles) & 2\,529 & 2\,529 & 2\,529 & 1\,279 \\
+Block pair interval, min / average & 6 / 6.0 & 1 / 2.7 & 1 / 1.3 & 1 / 1.3 \\
+Output block interval, min / max & 60 / 60 & 28 / 28 & 2 / 25 & 2 / 25 \\
+Accumulator waiting for the writer (cycles) & 0 & 2\,566 & 694 & 694 \\
+AXI write beats / bursts & 2\,500 / 504 & 2\,500 / 504 & 1\,250 / 254 & 1\,250 / 254 \\
+\bottomrule
+\end{tabular}
+\caption{Handshake monitors of the ladder testbench for rungs 5--8.}
+\label{tab:rungs678}
+\end{table}
+In rung~8 loading (1\,279 cycles) and writing (1\,250 beats) take about the same time, and both are limited by the 128 bits per cycle of one AXI port; the compute pipeline itself would need only 1\,000 cycles. Two further ways to shorten the run:
+\begin{itemize}[noitemsep]
+  \item \textbf{Fixed-point numbers} (now rung~9, Section~\ref{sec:rung9}): with 16-bit values a 128-bit beat carries eight values instead of two, so loading and writing need four times fewer beats. Fixed-point also makes each multiplier much smaller (one DSP48E2 per product instead of many for 64 bits).
+  \item \textbf{Starting to compute before loading has finished}: the first block row of A and the first block column of B are enough for the first output block.
+\end{itemize}
+
+\subsection{Robustness checks}
+Besides the ladder test set, every new rung was run with a write-response latency of 5 and 200 cycles, and with \code{WREADY} low every second or third cycle (write back-pressure), with \code{helloworld} and random data. All runs are correct (2\,500/2\,500), without protocol errors, and raise \code{done}:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lYYYYY@{}}
+\toprule
+\textbf{Cycles} & \textbf{$L = 5$} & \textbf{$L = 200$} & \textbf{$L = 20$, WREADY low 1 in 3} & \textbf{$L = 100$, 1 in 3, random} & \textbf{$L = 20$, 1 in 2, random} \\
+\midrule
+Rung 6 & 5\,333 & 9\,401 & 6\,613 & 6\,773 & 7\,764 \\
+Rung 7 & 3\,895 & 6\,120 & 4\,525 & 4\,685 & 5\,174 \\
+Rung 8 & 2\,645 & 4\,870 & 3\,276 & 3\,435 & 3\,924 \\
+\bottomrule
+\end{tabularx}
+\caption{Extra cases for rungs 6--8; all correct.}
+\end{table}
+
+\subsection{What is needed on the board}
+Like rung~5, rungs 6--8 exist only in simulation so far. On the board each needs a block-design change (new partitioner and multiplier/accumulator sources, the 128-bit writer port, a second HP port for rung~8) and Badr's licensed build with a timing check. The pipelined multiplier has the same 125 multipliers as before, but now registered every cycle; whether 64-bit products meet 100\,MHz is the first thing to check in the timing report (the fixed-point rung makes this much easier). The block-design scripts follow once rungs 1--5 have run on the board.
+
+% ==================================================================
+\section{Rung 9: fixed-point numbers}\label{sec:rung9}
+% ==================================================================
+Up to rung~8 every value is a 64-bit integer, so that every result could be checked exactly against the old design. Rung~9 is a single change on top of rung~8: \textbf{all values become 16-bit fixed-point numbers}. Sources in \code{sim\textbackslash steps\textbackslash 9\_fixed\_point}, branch name \code{fixed-point}.
+
+\subsection{The number format}
+The values of the real TeraNova matrices are not known yet, so rung~9 uses the most common general-purpose 16-bit format, \textbf{signed Q8.8}: 8 integer bits (including the sign) and 8 fraction bits. A stored integer $r$ means the real number $r/256$, so the range is $-128$ to $+127.996$ in steps of $1/256 \approx 0.0039$. In DDR, $A$, $B$ and $C$ are plain arrays of \code{int16\_t}, row major, 5\,000 bytes each; the CPU converts a real number $x$ with $r = \mathrm{round}(256\,x)$.
+
+The width and the number of fraction bits are generics (\code{DATA\_W}, \code{FRAC}) in every block, so the format can be changed with one line once the real value range is known (for example Q4.12 for values below 8, with sixteen times finer steps). Inside, nothing is lost until the very end:
+\begin{itemize}[noitemsep]
+  \item each product of two 16-bit values is exact (32 bits, Q16.16) and fits \textbf{one DSP48E2} (27$\times$18 multiplier). The 125 products need 125 of the 2\,520 DSPs of the ZCU102; a 64-bit product needs roughly ten DSPs, so rungs 6--8 would need on the order of half the device for the multiplier alone;
+  \item the sums are exact as well: 50 products need at most 38 bits, the accumulator has 48 (the width of the DSP48E2 accumulator), so it can never overflow;
+  \item only the final result is rounded back to Q8.8: \textbf{to nearest} (ties upwards) and \textbf{saturated} to the largest or smallest value instead of wrapping around. Rounding costs no extra adder: the accumulation of every block starts at half an output step instead of 0, so at the end the low 8 bits are simply dropped. A sticky \code{overflow} output of the accumulator tells the software that a value was saturated, i.e. that the scaling was too large.
+\end{itemize}
+
+\subsection{What changes in the blocks}
+\begin{itemize}[noitemsep]
+  \item \textbf{Partitioner v10}: a 128-bit read beat now carries \emph{eight} values (rung~8: two), so each matrix is 313 beats instead of 1\,250. With eight values per beat, the bank layout of v9 would get two values for the same bank in one cycle (columns $c$ and $c+5$ of a row). v10 therefore has 50 banks of depth 50 per matrix instead of 25 of depth 100: bank $(r \bmod 5)\cdot10 + (c \bmod 10)$. Eight consecutive values then always land in eight different banks, and a $5\times5$ block is still read in one cycle (one address for all 50 banks, a 2:1 multiplexer picks the half). Every bank has a single write port, so Vivado can map it to LUT RAM. In total the on-chip copy shrinks from 320\,kbit to 80\,kbit.
+  \item \textbf{Multiplier v3} and \textbf{accumulator v3}: the same pipelines and handshakes as in rung~6, with the format above.
+  \item \textbf{Writer v5}: with 16-bit values a row of a block is 10 bytes and a row of $C$ 100 bytes, so no block or pair of blocks fills whole 16-byte beats. Writer v5 collects a whole \emph{band}: the 10 blocks of one block row, which are 5 complete rows of $C$ and therefore 500 consecutive bytes. A band starts $4i \bmod 16$ bytes into a beat, so it is written as 32 beats from the 16-byte boundary below it; the byte strobes (\code{WSTRB}) switch off the bytes that belong to the neighbouring bands. The whole of $C$ is 320 beats (rung~8: 1\,250).
+  \item \textbf{Port splitter}: the same function with a generic word width.
+\end{itemize}
+
+\subsection{How rung 9 is tested}
+A fixed-point result cannot be compared with the integer result of the earlier rungs. Instead every run is checked in two ways (\code{run\_rtl\_fx.py}):
+\begin{itemize}[noitemsep]
+  \item \textbf{bit for bit} against a Python model of exactly the same arithmetic (exact sum, $+\frac12$ step, drop 8 bits, saturate). All 2\,500 values must match; this proves the hardware does what it should.
+  \item \textbf{accuracy} against the exact real-valued product, to show what the format costs.
+\end{itemize}
+Three data sets: a small \code{hello} pattern in Q8.8; \code{random}, real values uniform in $[-1, 1)$ rounded to Q8.8; and \code{saturate}, values in $[-8, 8)$, for which about 40\,\% of the results lie outside the Q8.8 range. The ladder runs \code{hello} and \code{random} at $L = 20$, \code{hello} at $L = 100$, a second run without reset and the saturation set; the \code{overflow} flag must be set exactly when a value saturated.
+
+\subsection{Results}
+\textbf{All runs are bit-exact. PL run: 2\,675 $\rightarrow$ 1\,402 cycles (1.91$\times$)} at $L = 20$, and 3\,170 $\rightarrow$ 1\,562 at $L = 100$. That is \textbf{72$\times$ faster than the baseline} (14.0\,\textmu s at 100\,MHz).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Monitor ($L = 20$)} & \textbf{Rung 8} & \textbf{Rung 9} \\
+\midrule
+PL run (cycles) & 2\,675 & 1\,402 \\
+Loading A and B (cycles) & 1\,279 & 342 \\
+AXI read beats (both ports) & 2\,500 & 626 \\
+Block pair interval, min / average & 1 / 1.3 & 1 / 1.0 \\
+Output block interval, min / max & 2 / 25 & 10 / 10 \\
+Accumulator waiting for the writer (cycles) & 694 & 0 \\
+AXI write beats / bursts & 1\,250 / 254 & 320 / 11 \\
+Last block to \code{done} (cycles) & 72 & 56 \\
+\bottomrule
+\end{tabular}
+\caption{Handshake monitors, rung 8 against rung 9.}
+\label{tab:rung9}
+\end{table}
+
+Loading is 3.7$\times$ shorter, and writing is no longer a limit at all: the writer needs 32 beats per band while the band takes 100 cycles to arrive. The compute pipeline now runs without a single stall, one block pair every cycle, so the run is set by its 1\,000 block pairs (Figure~\ref{fig:phases}).
+
+\textbf{Accuracy} (data set \code{random}, results up to $|C| = 10.2$):
+\begin{itemize}[noitemsep]
+  \item against the exact product of the \emph{rounded} inputs the error is at most 0.5 step, i.e. only the final rounding, as designed;
+  \item against the exact product of the \emph{original} real inputs the largest error is 6.4 steps (0.025) and the RMS error 1.7 steps (0.0066), 0.25\,\% of the largest result. Almost all of it comes from rounding the inputs to Q8.8, not from the accelerator; with more fraction bits it shrinks accordingly.
+\end{itemize}
+In the \code{saturate} set 1\,015 of the 2\,500 values saturate; all of them are exactly the largest or smallest Q8.8 value, the others are correctly rounded, and the \code{overflow} flag is set.
+
+\textbf{Robustness}: write-response latency 5 and 200 cycles (1\,372 and 1\,762 cycles), \code{WREADY} low one cycle in three at $L = 20$ (1\,417) and one in five at $L = 100$ (1\,569), and the saturation set with \code{WREADY} low every second cycle and a second run without reset at $L = 100$ (1\,594): all bit-exact, without protocol errors (the 128-bit write model also checks the beat size, 16-byte alignment and 4\,KB boundaries; one band crosses a 4\,KB boundary and is split into two bursts).
+
+\subsection{End-to-end and what is next}
+With 2-byte values the CPU also has four times fewer cache lines to flush and invalidate; the estimated end-to-end time drops from 124 to \textbf{76\,\textmu s} (43$\times$ less than the baseline; Figure~\ref{fig:e2e}). Not included is the conversion between real numbers and Q8.8 on the CPU, which is needed if the application's data are floating point; it has to be measured on the board. Of the 76\,\textmu s, 62\,\textmu s are now the estimated CPU part, mainly reading back 2\,500 values.
+
+On the PL the 1\,000 block pairs now set the pace. The next steps on the PL side would be to start computing while the matrices are still loading (up to about 300 cycles), or a second multiplier so that two block pairs are processed per cycle (about 500 cycles); a higher clock was ruled out for now.
+
+\subsection{What is needed on the board}
+Rung~9 exists in simulation only, like rungs 6--8. For the board: the new sources in the block design (the accumulator has one extra output, \code{overflow}), the build with a timing check, and an application that stores $A$, $B$ and $C$ as \code{int16\_t}, in 16-byte aligned buffers (the last write beat of $C$ addresses up to 8 bytes after its end, with the strobes off), and converts to and from Q8.8.
 
 % ==================================================================
 \section{The ladder in the Vivado simulator}\label{sec:xsim}
 % ==================================================================
-All results so far came from GHDL. To show them in the tool the tutor uses, the ladder was set up in the Vivado simulator (XSim 2025.1.1, \code{C:\textbackslash PLD\textbackslash sim\textbackslash vivado}). One simulation contains six copies of the PL data path, one per rung (rung~5 added on 27 November), each compiled into its own VHDL library so that the different partitioners and writers can keep their entity names. All six share one 100\,MHz clock and one start pulse, so the wave window shows directly how much sooner each rung finishes. The design RTL is taken unchanged from \code{C:\textbackslash PLD\textbackslash sim}; only the testbench was adapted (ports for clock, reset and start, data from a VHDL package, and a result check inside VHDL: all 2\,500 words of $C$, exactly 100 output blocks, no unexpected reads).
+All results so far came from GHDL. To show them in the tool the tutor uses, the ladder was set up in the Vivado simulator (XSim 2025.1.1, \code{C:\textbackslash PLD\textbackslash sim\textbackslash vivado}). One simulation contains ten copies of the PL data path, one per rung (rung~5 added on 27 November, rungs 6--9 on 2 December), each compiled into its own VHDL library so that the different partitioners and writers can keep their entity names. All ten share one 100\,MHz clock and one start pulse, so the wave window shows directly how much sooner each rung finishes. The design RTL is taken unchanged from \code{C:\textbackslash PLD\textbackslash sim}; only the testbench was adapted (ports for clock, reset and start, data from a VHDL package, and a result check inside VHDL: all 2\,500 words of $C$, exactly 100 output blocks, no unexpected reads).
 
 The XSim cycle counts are identical to the GHDL ladder (Table~\ref{tab:xsim}). A run with a deliberately wrong expected value fails, which shows that the checker works. How to run and present it is described in the \emph{Rung Simulation Guide}; the \emph{Vivado Simulation Guide} explains XSim itself.
 
@@ -500,9 +659,13 @@ The XSim cycle counts are identical to the GHDL ladder (Table~\ref{tab:xsim}). A
 3 & partitioner v6 & 10\,052 & 18\,052 & PASS \\
 4 & burst data path & 10\,073 & 18\,153 & PASS \\
 5 & writer v3 (no wait per tile) & 8\,577 & 8\,737 & PASS \\
+6 & pipelined compute & 5\,363 & 6\,101 & PASS \\
+7 & writer v4 (128-bit) & 3\,925 & 4\,420 & PASS \\
+8 & parallel load of A and B & 2\,675 & 3\,170 & PASS \\
+9 & fixed point Q8.8 & 1\,402 & 1\,562 & PASS \\
 \bottomrule
 \end{tabular}
-\caption{PL run time per rung in the six-rung top level (clock cycles from start to \code{done}); identical to the GHDL ladder. Rung~5 was checked with the same VHDL top level in GHDL; the XSim run is in the rung simulation guide.}
+\caption{PL run time per rung in the ten-rung top level (clock cycles from start to \code{done}); identical to the GHDL ladder. Rungs 5--9 were checked with the same VHDL top level in GHDL; rungs 0--4 also in XSim. Rung~9 uses Q8.8 test data from the same package and checks all 2\,500 values against the expected fixed-point result.}
 \label{tab:xsim}
 \end{table}
 
@@ -655,6 +818,8 @@ The PL time no longer depends on the latency up to about $L = 190$ cycles. Above
   \item The CPU parts of the end-to-end times in Sections~\ref{sec:ladder} and~\ref{sec:rung3hw} are estimates, not simulations.
   \item The rung-3 board model reproduces the build's wiring and address map, but not the PS itself, the Vitis application or the bitstream that is actually loaded; a mismatch there cannot show up in simulation.
   \item Nothing here covers timing closure; that needs the licensed implementation run for every rung. Writer v3 selects one of 25 64-bit values per cycle from its block buffer; that is a small multiplexer, but it has not been through synthesis yet.
+  \item Rungs 6--8 have not been through synthesis. The pipelined multiplier registers 125 64-bit products every cycle; meeting 100\,MHz with 64-bit operands is not certain until the timing report of a build (fixed-point makes it much easier). The AXI read models give both read ports full bandwidth; on the board the two HP ports share the DDR controller with the CPU.
+  \item Rung~9 has not been through synthesis either. Its multipliers are small (16 bits), but the partitioner banks, the writer's band buffers (2 $\times$ 256 values) and their multiplexers have not been mapped yet. The Q8.8 format is a placeholder until the value range of the real TeraNova matrices is known; it is a generic in every block.
   \item Writer v3 is hand-written RTL. Its AXI behaviour was checked against the DDR4 and memory models (address decoding, 4\,KB splits, \code{WLAST}, back-pressure), not against the real SmartConnect; the board run is the final check.
 \end{itemize}
 
@@ -668,6 +833,10 @@ The improvement ladder (30 October) carries this further. Four rungs, each a sep
 The update of 12 November adds two things. The ladder now runs in the Vivado simulator with the same cycle counts as GHDL. And a model of the rung-3 board build shows that the design computes the correct result through every stage, so the all-zero result on the board most likely comes from outside the PL design, probably an application that does not match the bitstream. The same model gives the time of every stage: 25\,\textmu s to copy $A$ and $B$ on chip, 94\,\textmu s to multiply and accumulate, and about 2.25\,ms (estimated) for the CPU to move the data in and out.
 
 The update of 27 November implements the next step that the board model pointed to. Writer v3 no longer waits for the write responses of every tile; it counts them and waits only at the end of the run. On the rung-3 board model the PL time drops from 120.5 to 85.8\,\textmu s at the board's latency, exactly as predicted, and it stays at about 86\,\textmu s for any latency up to about 190 cycles. As rung~5 of the ladder it brings the PL run to 8\,577 cycles, 11.8$\times$ faster than the baseline, with all tests passing. The multiplier is now the pace-setter, which makes the planned move to fixed-point numbers, together with a multiplier that accepts a pair every cycle, the natural next rung.
+
+The update of 2 December splits that plan into one change per rung and keeps the integers for now, so that every result can still be checked exactly. Rung~6 lets the whole compute pipeline accept a block pair every cycle (5\,363 cycles), rung~7 gives the writer 128-bit beats (3\,925 cycles) and rung~8 loads A and B in parallel (2\,675 cycles). The PL run is now 37.8$\times$ faster than the baseline in simulation. What remains is mostly moving data, 128 bits per cycle in and out, which is exactly what fixed-point numbers will reduce in the next rung.
+
+Rung~9 then makes that change: 16-bit Q8.8 values (a generic), exact products in one DSP each, a 48-bit accumulator, rounding and saturation at the end. Loading and writing need about four times fewer beats, and the PL run takes 1\,402 cycles, 14\,\textmu s, \textbf{72$\times$ faster than the baseline}, with every result bit-exact against a model of the arithmetic and within 0.25\,\% of the exact real product. The compute pipeline is now the limit, and by the estimates the CPU's data movement is most of the remaining end-to-end time; both point to the board measurement as the next real step.
 
 % ==================================================================
 \appendix
@@ -688,10 +857,12 @@ Each prints its counters as JSON. The improvement ladder is run with
 python run_ladder.py                     # all rungs
 python run_ladder.py 3_partitioner_v6    # one rung (others from ladder_results.json)
 python make_ladder_figures.py            # the two ladder figures
+python make_phase_figure.py              # phases of rungs 4-9
+python run_rtl_fx.py random 20           # rung 9 alone (in build_ladder\9_fixed_point)
 \end{lstlisting}
 The Vivado runs need no licence. In the Vivado Tcl Console:
 \begin{lstlisting}
-source C:/PLD/sim/vivado/create_ladder_project.tcl       # the ladder, six rungs
+source C:/PLD/sim/vivado/create_ladder_project.tcl       # the ladder, ten rungs
 source C:/PLD/sim/rung3_hw/create_rung3_project.tcl      # rung-3 board model
 source C:/PLD/sim/rung3_hw/create_writer_v3_project.tcl  # same, with writer v3
 \end{lstlisting}
@@ -723,10 +894,18 @@ Without the GUI, from a Vivado 2025.1.1 Tcl Shell: \code{run\_ladder\_batch.bat 
 \code{vivado\textbackslash *} & The ladder in XSim: project and batch scripts, wave view, testbench sources \\
 \code{rung3\_hw\textbackslash src\textbackslash *} & Rung-3 board model: \code{tb\_rung3\_hw}, DDR4/SmartConnect model, BRAM model, \code{toggle2pulse} \\
 \code{rung3\_hw\textbackslash results\textbackslash *} & Logs of the real design and the what-if runs, latency sweep, stage figure \\
-\code{steps\textbackslash 5\_writer\_no\_wait\textbackslash RAM\_INTERFACE.vhd} & Writer v3 (rung 5), drop-in for the HLS \code{RAM\_INTERFACE} \\
+\code{steps\textbackslash\allowbreak 5\_writer\_no\_wait\textbackslash\allowbreak RAM\_INTERFACE.vhd} & Writer v3 (rung 5), drop-in for the HLS \code{RAM\_INTERFACE} \\
 \code{..\textbackslash hdl\textbackslash writer\_v3.vhd} & Same logic for the block design (module reference, VHDL-93) \\
+\code{steps\textbackslash 6\_pipelined\_compute\textbackslash *} & Rung 6: partitioner v8, pipelined multiplier, streaming accumulator \\
+\code{steps\textbackslash\allowbreak 7\_writer\_128\textbackslash\allowbreak RAM\_INTERFACE.vhd} & Rung 7: writer v4 (128-bit beats) \\
+\code{steps\textbackslash 8\_parallel\_load\textbackslash *} & Rung 8: partitioner v9 (two AXI read ports) \\
+\code{axi\_mem\_model128.vhd}, \code{tb\_chain\_axi\_w128.vhd}, \code{tb\_chain\_axi2.vhd} & 128-bit write model; ladder testbenches for rungs 7 and 8 \\
+\code{make\_phase\_figure.py} & Phases of rungs 4--9 (figure) \\
+\code{steps\textbackslash 9\_fixed\_point\textbackslash *} & Rung 9: partitioner v10, multiplier v3, accumulator v3, port splitter, writer v5 (\code{writer\textbackslash RAM\_INTERFACE.vhd}), all Q8.8 \\
+\code{tb\_chain\_fx.vhd}, \code{run\_rtl\_fx.py} & Ladder testbench of rung 9; its data sets, fixed-point model and accuracy measure \\
+\code{steps\textbackslash results\_9\textbackslash *} & Rung 9 extra cases; ten-rung top level run in GHDL at $L = 20$ and 100 \\
 \code{..\textbackslash scripts\textbackslash 7\_writer\_v3.tcl} & Puts writer v3 into \code{accu\_to\_DDR.bd} (branch \code{writer-no-wait}) \\
-\code{rung3\_hw\textbackslash create\_writer\_v3\_project.tcl} & Board model with writer v3 in the Vivado GUI \\
+\code{rung3\_hw\textbackslash\allowbreak create\_writer\_v3\_project.tcl} & Board model with writer v3 in the Vivado GUI \\
 \code{rung3\_hw\textbackslash make\_writer\_figure.py} & Draws the writer comparison figure \\
 \code{rung3\_hw\textbackslash results\textbackslash writer\_v3\textbackslash *} & Logs of the writer comparison (old/new, latency sweep, back-pressure, what-if) \\
 \bottomrule
