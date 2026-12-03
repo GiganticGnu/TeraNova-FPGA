@@ -205,6 +205,12 @@ if {[catch {
     puts "Added system_ila_0 (8 probes: rst, start, done, pair valid/ready, block valid/ready, overflow)"
 }
 
+# NOTE: Vivado gives the three AXI ports of the module reference the default of
+# 2 outstanding transactions (NUM_READ/WRITE_OUTSTANDING), whatever the HDL
+# attribute says, and overrides set_property on them. SmartConnect then accepts
+# 2 at a time: correct, and the simulation never had more than 2 writes in flight
+# at L = 20 (reads are only 2 bursts per port).
+
 # --- 7. addresses ----------------------------------------------------------------
 # each master of the core sees ONLY the PS DDR high (32 GB .. 34 GB) of its HP port
 proc hp_ddr_high {gp hp} {
@@ -241,11 +247,22 @@ if {$gpio_now ne $gpio_off} { error "The GPIO address changed. Close the block d
 regenerate_bd_layout
 validate_bd_design
 save_bd_design
-# the HDL wrapper lives in the (not committed) .gen folder; make sure it exists
-# and is up to date (its ports do not change)
+# the HDL wrapper lives in the (not committed) .gen folder; make sure it exists,
+# is in the project and is the TOP again. (In a fresh checkout the wrapper is
+# missing when the project opens, and Vivado then picks a new top by itself:
+# on 3 Dec it picked teranova_core, which would synthesise only the core.)
 if {[catch {make_wrapper -files [get_files accu_to_DDR.bd] -top -force} msg]} {
     puts "NOTE: make_wrapper: $msg"
 }
+set w [file normalize $root/S7_integration/S7_integration.gen/sources_1/bd/accu_to_DDR/hdl/accu_to_DDR_wrapper.vhd]
+if {[llength [get_files -quiet *accu_to_DDR_wrapper.vhd]] == 0} { add_files -norecurse -fileset sources_1 $w }
+update_compile_order -fileset sources_1
+set_property top accu_to_DDR_wrapper [get_filesets sources_1]
+update_compile_order -fileset sources_1
+if {[get_property TOP [get_filesets sources_1]] ne "accu_to_DDR_wrapper"} {
+    error "The top of the design sources is [get_property TOP [get_filesets sources_1]], not accu_to_DDR_wrapper."
+}
+puts "Top of the design: accu_to_DDR_wrapper (ok)"
 puts ""
 puts "Done. The rung-9 core is in the block design:"
 puts "  A at $A_ADDR (HP0), B at $B_ADDR (HP1), C at $C_ADDR (HP0), PS DDR high"

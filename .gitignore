@@ -114,3 +114,6 @@ sim/final/build/
 sim/final/vivado_check/out/
 sim/final/app_host_test/harness
 sim/final/app_host_test/*.txt
+
+# ---------- Python caches ----------
+__pycache__/

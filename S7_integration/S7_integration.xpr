@@ -4,7 +4,7 @@
 <!-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.                   -->
 <!-- Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.   -->
 
-<Project Product="Vivado" Version="7" Minor="70" Path="C:/TeraNova-FPGA/S7_integration/S7_integration.xpr">
+<Project Product="Vivado" Version="7" Minor="70" Path="C:/PLD_final/S7_integration/S7_integration.xpr">
   <DefaultLaunch Dir="$PRUNDIR"/>
   <Configuration>
     <Option Name="Id" Val="1fa823bf172e47f2bbfdeb166b99d63c"/>
@@ -92,14 +92,50 @@
   <FileSets Version="1" Minor="32">
     <FileSet Name="sources_1" Type="DesignSrcs" RelSrcDir="$PSRCDIR/sources_1" RelGenDir="$PGENDIR/sources_1">
       <Filter Type="Srcs"/>
-      <File Path="$PSRCDIR/sources_1/new/matrix_to_ports.vhd">
+      <File Path="$PSRCDIR/sources_1/new/toggle2pulse.vhd">
         <FileInfo>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
       </File>
-      <File Path="$PSRCDIR/sources_1/new/toggle2pulse.vhd">
+      <File Path="$PPRDIR/../hdl/rung9/tn_partitioner_v10.vhd">
         <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PPRDIR/../hdl/rung9/tn_m2p.vhd">
+        <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PPRDIR/../hdl/rung9/tn_matmul_v3.vhd">
+        <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PPRDIR/../hdl/rung9/tn_acc_v3.vhd">
+        <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PPRDIR/../hdl/rung9/tn_writer_v5.vhd">
+        <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PPRDIR/../hdl/rung9/teranova_core.vhd">
+        <FileInfo>
+          <Attr Name="Library" Val="xil_defaultlib"/>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
@@ -113,18 +149,19 @@
         <CompFileExtendedInfo CompFileName="accu_to_DDR.bd" FileRelPathName="ip/accu_to_DDR_axi_smc_0/accu_to_DDR_axi_smc_0.xci">
           <Proxy FileSetName="accu_to_DDR_axi_smc_0"/>
         </CompFileExtendedInfo>
-        <CompFileExtendedInfo CompFileName="accu_to_DDR.bd" FileRelPathName="ip/accu_to_DDR_matrix_to_ports_0_0/accu_to_DDR_matrix_to_ports_0_0.xci">
-          <Proxy FileSetName="accu_to_DDR_matrix_to_ports_0_0"/>
-        </CompFileExtendedInfo>
-        <CompFileExtendedInfo CompFileName="accu_to_DDR.bd" FileRelPathName="ip/accu_to_DDR_matrix_to_ports_0_1/accu_to_DDR_matrix_to_ports_0_1.xci">
-          <Proxy FileSetName="accu_to_DDR_matrix_to_ports_0_1"/>
-        </CompFileExtendedInfo>
         <CompFileExtendedInfo CompFileName="accu_to_DDR.bd" FileRelPathName="ip/accu_to_DDR_toggle2pulse_0_0/accu_to_DDR_toggle2pulse_0_0.xci">
           <Proxy FileSetName="accu_to_DDR_toggle2pulse_0_0"/>
         </CompFileExtendedInfo>
       </File>
       <File Path="$PGENDIR/sources_1/bd/accu_to_DDR/hdl/accu_to_DDR_wrapper.vhd">
         <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
+      <File Path="$PSRCDIR/sources_1/new/matrix_to_ports.vhd">
+        <FileInfo>
+          <Attr Name="AutoDisabled" Val="1"/>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
@@ -180,18 +217,6 @@
         <Option Name="TopAutoSet" Val="TRUE"/>
       </Config>
     </FileSet>
-    <FileSet Name="accu_to_DDR_matrix_to_ports_0_0" Type="BlockSrcs" RelSrcDir="$PSRCDIR/accu_to_DDR_matrix_to_ports_0_0" RelGenDir="$PGENDIR/accu_to_DDR_matrix_to_ports_0_0">
-      <Config>
-        <Option Name="TopModule" Val="accu_to_DDR_matrix_to_ports_0_0"/>
-        <Option Name="UseBlackboxStub" Val="1"/>
-      </Config>
-    </FileSet>
-    <FileSet Name="accu_to_DDR_matrix_to_ports_0_1" Type="BlockSrcs" RelSrcDir="$PSRCDIR/accu_to_DDR_matrix_to_ports_0_1" RelGenDir="$PGENDIR/accu_to_DDR_matrix_to_ports_0_1">
-      <Config>
-        <Option Name="TopModule" Val="accu_to_DDR_matrix_to_ports_0_1"/>
-        <Option Name="UseBlackboxStub" Val="1"/>
-      </Config>
-    </FileSet>
     <FileSet Name="accu_to_DDR_toggle2pulse_0_0" Type="BlockSrcs" RelSrcDir="$PSRCDIR/accu_to_DDR_toggle2pulse_0_0" RelGenDir="$PGENDIR/accu_to_DDR_toggle2pulse_0_0">
       <Config>
         <Option Name="TopModule" Val="accu_to_DDR_toggle2pulse_0_0"/>
@@ -233,24 +258,6 @@
       <Report Name="ROUTE_DESIGN.REPORT_METHODOLOGY" Enabled="1"/>
       <RQSFiles/>
     </Run>
-    <Run Id="accu_to_DDR_matrix_to_ports_0_0_synth_1" Type="Ft3:Synth" SrcSet="accu_to_DDR_matrix_to_ports_0_0" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="accu_to_DDR_matrix_to_ports_0_0" Description="Vivado Synthesis Defaults" AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" IncludeInArchive="true" IsChild="false" AutoIncrementalDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_0_synth_1" AutoRQSDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_0_synth_1" ParallelReportGen="true">
-      <Strategy Version="1" Minor="2">
-        <StratHandle Name="Vivado Synthesis Defaults" Flow="Vivado Synthesis 2025"/>
-        <Step Id="synth_design"/>
-      </Strategy>
-      <ReportStrategy Name="Vivado Synthesis Default Reports" Flow="Vivado Synthesis 2025"/>
-      <Report Name="ROUTE_DESIGN.REPORT_METHODOLOGY" Enabled="1"/>
-      <RQSFiles/>
-    </Run>
-    <Run Id="accu_to_DDR_matrix_to_ports_0_1_synth_1" Type="Ft3:Synth" SrcSet="accu_to_DDR_matrix_to_ports_0_1" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="accu_to_DDR_matrix_to_ports_0_1" Description="Vivado Synthesis Defaults" AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" IncludeInArchive="true" IsChild="false" AutoIncrementalDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_1_synth_1" AutoRQSDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_1_synth_1" ParallelReportGen="true">
-      <Strategy Version="1" Minor="2">
-        <StratHandle Name="Vivado Synthesis Defaults" Flow="Vivado Synthesis 2025"/>
-        <Step Id="synth_design"/>
-      </Strategy>
-      <ReportStrategy Name="Vivado Synthesis Default Reports" Flow="Vivado Synthesis 2025"/>
-      <Report Name="ROUTE_DESIGN.REPORT_METHODOLOGY" Enabled="1"/>
-      <RQSFiles/>
-    </Run>
     <Run Id="accu_to_DDR_toggle2pulse_0_0_synth_1" Type="Ft3:Synth" SrcSet="accu_to_DDR_toggle2pulse_0_0" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="accu_to_DDR_toggle2pulse_0_0" Description="Vivado Synthesis Defaults" AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" IncludeInArchive="true" IsChild="false" AutoIncrementalDir="$PSRCDIR/utils_1/imports/accu_to_DDR_toggle2pulse_0_0_synth_1" AutoRQSDir="$PSRCDIR/utils_1/imports/accu_to_DDR_toggle2pulse_0_0_synth_1" ParallelReportGen="true">
       <Strategy Version="1" Minor="2">
         <StratHandle Name="Vivado Synthesis Defaults" Flow="Vivado Synthesis 2025"/>
@@ -270,40 +277,6 @@
       <RQSFiles/>
     </Run>
     <Run Id="impl_1" Type="Ft2:EntireDesign" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="constrs_1" Description="Default settings for Implementation." AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" State="current" SynthRun="synth_1" IncludeInArchive="true" IsChild="false" GenFullBitstream="true" AutoIncrementalDir="$PSRCDIR/utils_1/imports/impl_1" LaunchOptions="-jobs 8 " AutoRQSDir="$PSRCDIR/utils_1/imports/impl_1" ParallelReportGen="true">
-      <Strategy Version="1" Minor="2">
-        <StratHandle Name="Vivado Implementation Defaults" Flow="Vivado Implementation 2025"/>
-        <Step Id="init_design"/>
-        <Step Id="opt_design"/>
-        <Step Id="power_opt_design"/>
-        <Step Id="place_design"/>
-        <Step Id="post_place_power_opt_design"/>
-        <Step Id="phys_opt_design"/>
-        <Step Id="route_design"/>
-        <Step Id="post_route_phys_opt_design"/>
-        <Step Id="write_bitstream"/>
-      </Strategy>
-      <ReportStrategy Name="Vivado Implementation Default Reports" Flow="Vivado Implementation 2025"/>
-      <Report Name="ROUTE_DESIGN.REPORT_METHODOLOGY" Enabled="1"/>
-      <RQSFiles/>
-    </Run>
-    <Run Id="accu_to_DDR_matrix_to_ports_0_0_impl_1" Type="Ft2:EntireDesign" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="accu_to_DDR_matrix_to_ports_0_0" Description="Default settings for Implementation." AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" SynthRun="accu_to_DDR_matrix_to_ports_0_0_synth_1" IncludeInArchive="false" IsChild="false" GenFullBitstream="true" AutoIncrementalDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_0_impl_1" AutoRQSDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_0_impl_1" ParallelReportGen="true">
-      <Strategy Version="1" Minor="2">
-        <StratHandle Name="Vivado Implementation Defaults" Flow="Vivado Implementation 2025"/>
-        <Step Id="init_design"/>
-        <Step Id="opt_design"/>
-        <Step Id="power_opt_design"/>
-        <Step Id="place_design"/>
-        <Step Id="post_place_power_opt_design"/>
-        <Step Id="phys_opt_design"/>
-        <Step Id="route_design"/>
-        <Step Id="post_route_phys_opt_design"/>
-        <Step Id="write_bitstream"/>
-      </Strategy>
-      <ReportStrategy Name="Vivado Implementation Default Reports" Flow="Vivado Implementation 2025"/>
-      <Report Name="ROUTE_DESIGN.REPORT_METHODOLOGY" Enabled="1"/>
-      <RQSFiles/>
-    </Run>
-    <Run Id="accu_to_DDR_matrix_to_ports_0_1_impl_1" Type="Ft2:EntireDesign" Part="xczu9eg-ffvb1156-2-e" ConstrsSet="accu_to_DDR_matrix_to_ports_0_1" Description="Default settings for Implementation." AutoIncrementalCheckpoint="false" WriteIncrSynthDcp="false" SynthRun="accu_to_DDR_matrix_to_ports_0_1_synth_1" IncludeInArchive="false" IsChild="false" GenFullBitstream="true" AutoIncrementalDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_1_impl_1" AutoRQSDir="$PSRCDIR/utils_1/imports/accu_to_DDR_matrix_to_ports_0_1_impl_1" ParallelReportGen="true">
       <Strategy Version="1" Minor="2">
         <StratHandle Name="Vivado Implementation Defaults" Flow="Vivado Implementation 2025"/>
         <Step Id="init_design"/>
