@@ -1,0 +1,62 @@
+{
+  "variant": "v5b_fixed",
+  "description": "Hardware-validated v5b_fixed checkpoint (rev4 partitioner + valid/ready_r writer with holding registers, qualified ready_r, 500-response done & BRESP monitoring).",
+  "ip_repo_root": "../../../ip_repo",
+  "writer_adapter": "ram_if_adapter_valid_ready.vhd",
+  "matrix_to_ports": "../matrix_to_ports.vhd",
+  "rtl_files": [
+    "matrix_partitioner_B/matrix_partitioner_B.vhd",
+    "MatMul5x5_PAR_IF/src/MatMul5x5.vhd",
+    "MatMul5x5_PAR_IF/src/MatMul5x5_IF_IN.vhd",
+    "MatMul5x5_Acc/src/MatMul5x5_Accumulator.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_flow_control_loop_pipe_sequential_init.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_ama_addmuladd_6ns_4ns_6ns_7ns_12_4_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_mac_muladd_6ns_3ns_12ns_12_4_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_mac_muladd_8ns_4ns_7ns_12_4_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_partselect_64ns_1600ns_11ns_64_1_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_RAM_INTERFACE_Pipeline_ROWS_COLS.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_gmem_m_axi.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE.vhd"
+  ],
+  "defaults": {
+    "bram_latency": 1,
+    "base_addr_hi": 4,
+    "base_addr_lo": 0,
+    "b_latency_min": 20,
+    "b_latency_max": 40,
+    "aw_stall_mode": 0,
+    "aw_stall_period": 5,
+    "w_stall_mode": 0,
+    "w_stall_period": 3,
+    "stall_seed": 1337,
+    "inject_err_code": 0,
+    "inject_err_burst": -1,
+    "inject_err_run": 1,
+    "runs": 1,
+    "expect_done": 1,
+    "drain_wait_cycles": 200,
+    "max_cycles": 250000,
+    "check_post_hs_hold": 1,
+    "max_run2_done_drop_cyc": 2,
+    "expected_block_pairs": 1000,
+    "expected_products": 1000,
+    "expected_output_blocks": 100,
+    "expected_axi_beats": 2500,
+    "expected_axi_bursts": 504,
+    "min_expected_outstanding": 1
+  },
+  "tests": [
+    {
+      "name": "all_ones",
+      "description": "Reference sanity check on hardware-validated v5b_fixed.",
+      "matrix_mode": "all_ones",
+      "seed": 101
+    },
+    {
+      "name": "incremental",
+      "description": "Hardware-matching incremental matrix check on v5b_fixed.",
+      "matrix_mode": "incremental",
+      "seed": 404
+    }
+  ]
+}

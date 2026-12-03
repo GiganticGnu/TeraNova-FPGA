@@ -1,0 +1,7 @@
+work/
+__pycache__/
+*.pyc
+*.wdb
+*.jou
+*.log
+*.pb

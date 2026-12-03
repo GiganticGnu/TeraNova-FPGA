@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wave_config>
+   <wave_state>
+   </wave_state>
+   <db_ref_list>
+      <db_ref path="sim_wave.wdb" id="1">
+         <top_modules>
+            <top_module name="tb_accel_regression" />
+         </top_modules>
+      </db_ref>
+   </db_ref_list>
+   <zoom_setting>
+      <ZoomStartTime time="0.000 ns"></ZoomStartTime>
+      <ZoomEndTime time="150000.000 ns"></ZoomEndTime>
+      <Cursor1Time time="0.000 ns"></Cursor1Time>
+   </zoom_setting>
+   <column_width_setting>
+      <NameColumnWidth column_width="280"></NameColumnWidth>
+      <ValueColumnWidth column_width="140"></ValueColumnWidth>
+   </column_width_setting>
+   <WVObjectSize size="6" />
+   <wvobject fp_name="group_ctrl" type="group">
+      <obj_property name="label">Control &amp; Run Telemetry</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/clk" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/rst" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/start" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/run_id_sig" type="other" />
+      <wvobject fp_name="/tb_accel_regression/run_cyc_sig" type="other" />
+      <wvobject fp_name="/tb_accel_regression/done" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/mon_output_blocks" type="other" />
+      <wvobject fp_name="/tb_accel_regression/mon_post_hs_hold_errs" type="other" />
+      <wvobject fp_name="/tb_accel_regression/mon_stale_done_r2_errs" type="other" />
+   </wvobject>
+   <wvobject fp_name="group_acc" type="group">
+      <obj_property name="label">Accumulator Output &amp; Handshake</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/c_valid" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/c_ready" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/acc/C0" type="array" />
+      <wvobject fp_name="/tb_accel_regression/acc/C1" type="array" />
+      <wvobject fp_name="/tb_accel_regression/acc/C24" type="array" />
+   </wvobject>
+   <wvobject fp_name="group_axi_aw" type="group">
+      <obj_property name="label">AXI4 Write Address (AW)</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/awvalid" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/awready" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/awaddr" type="array" />
+      <wvobject fp_name="/tb_accel_regression/awlen" type="array" />
+      <wvobject fp_name="/tb_accel_regression/n_bursts" type="other" />
+   </wvobject>
+   <wvobject fp_name="group_axi_w" type="group">
+      <obj_property name="label">AXI4 Write Data (W)</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/wvalid" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/wready" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/wdata" type="array" />
+      <wvobject fp_name="/tb_accel_regression/wlast" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/n_beats" type="other" />
+   </wvobject>
+   <wvobject fp_name="group_axi_b" type="group">
+      <obj_property name="label">AXI4 Write Response (B)</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/bvalid" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/bready" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/bresp" type="array" />
+      <wvobject fp_name="/tb_accel_regression/n_bresp" type="other" />
+      <wvobject fp_name="/tb_accel_regression/n_bresp_err" type="other" />
+      <wvobject fp_name="/tb_accel_regression/max_out" type="other" />
+   </wvobject>
+   <wvobject fp_name="group_ri_int" type="group">
+      <obj_property name="label">RAM_INTERFACE Internal Completion</obj_property>
+      <obj_property name="DisplayName">label</obj_property>
+      <obj_property name="isExpanded"></obj_property>
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/ap_CS_fsm" type="array" />
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/chunk_x" type="array" />
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/chunk_y" type="array" />
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/gmem_0_BVALID" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/gmem_0_BREADY" type="logic" />
+      <wvobject fp_name="/tb_accel_regression/ri_wrap/u_ri/done" type="array" />
+   </wvobject>
+</wave_config>

@@ -1,0 +1,141 @@
+{
+  "variant": "cumulative_v6_fixed",
+  "description": "Cumulative v6 accelerator (partitioner_v6 + overlapped burst_maxi writer) with migrated functional fixes (holding registers, latch-free partselect, retired-response done & sticky BRESP error gating, synchronous reset).",
+  "ip_repo_env": "TERANOVA_V6_FIXED_IP_REPO",
+  "ip_repo_root": "../../../ip_repo",
+  "writer_adapter": "ram_if_adapter_ap_fifo.vhd",
+  "matrix_to_ports": "../matrix_to_ports.vhd",
+  "rtl_files": [
+    "matrix_partitioner_B/matrix_partitioner_B.vhd",
+    "MatMul5x5_PAR_IF/src/MatMul5x5.vhd",
+    "MatMul5x5_PAR_IF/src/MatMul5x5_IF_IN.vhd",
+    "MatMul5x5_Acc/src/MatMul5x5_Accumulator.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_flow_control_loop_pipe_sequential_init.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_mac_muladd_8ns_4ns_7ns_12_4_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_partselect_64ns_1600ns_11ns_64_1_1.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_RAM_INTERFACE_Pipeline_REQUESTS.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_RAM_INTERFACE_Pipeline_BEATS.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_RAM_INTERFACE_Pipeline_RESPONSES.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE_gmem_m_axi.vhd",
+    "RAM_INTERFACE/hdl/vhdl/RAM_INTERFACE.vhd"
+  ],
+  "defaults": {
+    "bram_latency": 1,
+    "base_addr_hi": 4,
+    "base_addr_lo": 0,
+    "b_latency_min": 20,
+    "b_latency_max": 40,
+    "aw_stall_mode": 0,
+    "aw_stall_period": 5,
+    "w_stall_mode": 0,
+    "w_stall_period": 3,
+    "stall_seed": 1337,
+    "inject_err_code": 0,
+    "inject_err_burst": -1,
+    "inject_err_run": 1,
+    "runs": 1,
+    "expect_done": 1,
+    "drain_wait_cycles": 200,
+    "max_cycles": 150000,
+    "check_post_hs_hold": 1,
+    "max_run2_done_drop_cyc": 2,
+    "expected_block_pairs": 1000,
+    "expected_products": 1000,
+    "expected_output_blocks": 100,
+    "expected_axi_beats": 2500,
+    "expected_axi_bursts": 504,
+    "min_expected_outstanding": 2
+  },
+  "tests": [
+    {
+      "name": "all_ones",
+      "description": "All-ones matrices (A=1, B=1 -> C=50 everywhere), realistic 20-40 cycle AXI B latency, poisoned memory.",
+      "matrix_mode": "all_ones",
+      "seed": 101,
+      "dump_wdb": true
+    },
+    {
+      "name": "zero_matrix",
+      "description": "Zero A matrix with non-zero B matrix (C=0 everywhere), proving all 2500 poisoned 0xDEADBEEF words are overwritten.",
+      "matrix_mode": "zero",
+      "seed": 202
+    },
+    {
+      "name": "identity_matrix",
+      "description": "Incremental/random A multiplied by 50x50 identity B (C=A), isolating addressing, bank mapping, and transpose bugs.",
+      "matrix_mode": "identity",
+      "seed": 303
+    },
+    {
+      "name": "incremental",
+      "description": "Hardware-matching incremental matrices A[k]=k+1, B[k]=k+2 (C[0][0]=2085050), full 2500-element verification.",
+      "matrix_mode": "incremental",
+      "seed": 404
+    },
+    {
+      "name": "random_seed_1337",
+      "description": "Seeded 28-bit positive random matrices (seed=1337), exercising full 64-bit upper and lower BRAM words without signed/unsigned wrap.",
+      "matrix_mode": "random",
+      "seed": 1337
+    },
+    {
+      "name": "random_seed_20261201",
+      "description": "Second independent seeded 28-bit random matrix test (seed=20261201) with wider variable B latency (15..60 cycles).",
+      "matrix_mode": "random",
+      "seed": 20261201,
+      "b_latency_min": 15,
+      "b_latency_max": 60
+    },
+    {
+      "name": "axi_backpressure_stress",
+      "description": "Simultaneous pseudo-random AWREADY and WREADY backpressure (~37.5% stall rate) plus variable delayed B responses (10..80 cycles).",
+      "matrix_mode": "random",
+      "seed": 7777,
+      "aw_stall_mode": 2,
+      "w_stall_mode": 2,
+      "stall_seed": 9001,
+      "b_latency_min": 10,
+      "b_latency_max": 80,
+      "dump_wdb": true
+    },
+    {
+      "name": "back_to_back_no_reset",
+      "description": "Two consecutive full matrix executions without global reset (Run 1: incremental, Run 2: random seed=4242, re-poisoned memory), checking prompt done clearing and full state reinitialization.",
+      "matrix_mode": "incremental",
+      "seed": 505,
+      "run2_matrix_mode": "random",
+      "run2_seed": 4242,
+      "runs": 2,
+      "dump_wdb": true
+    },
+    {
+      "name": "axi_slverr_mid_burst",
+      "description": "Inject AXI SLVERR (BRESP=10) on mid-run external burst #250; verify sticky error latching suppresses done=1 after full drain.",
+      "matrix_mode": "all_ones",
+      "seed": 808,
+      "inject_err_code": 2,
+      "inject_err_burst": 250,
+      "expect_done": 0,
+      "dump_wdb": true
+    },
+    {
+      "name": "axi_decerr_final_burst",
+      "description": "Inject AXI DECERR (BRESP=11) on final external burst #503; verify same-cycle error gating suppresses done=1.",
+      "matrix_mode": "incremental",
+      "seed": 909,
+      "inject_err_code": 3,
+      "inject_err_burst": 503,
+      "expect_done": 0,
+      "dump_wdb": true
+    },
+    {
+      "name": "axi_slverr_split_burst",
+      "description": "Inject AXI SLVERR (BRESP=10) on 4KB-boundary split sub-burst (#111); verify external bus monitor catches split sub-burst error.",
+      "matrix_mode": "all_ones",
+      "seed": 910,
+      "inject_err_code": 2,
+      "inject_err_burst": 111,
+      "expect_done": 0
+    }
+  ]
+}
