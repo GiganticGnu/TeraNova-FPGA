@@ -1,0 +1,1 @@
+/home/claude/w/sim/build_ladder/7_writer_128 [["hello", 5, 0, 3895, 0, 0, true], ["hello", 200, 0, 6120, 0, 0, true], ["hello", 20, 3, 4525, 0, 0, true], ["random", 100, 3, 4685, 0, 0, true], ["random", 20, 2, 5174, 0, 0, true]]

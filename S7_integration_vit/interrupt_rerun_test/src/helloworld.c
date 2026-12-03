@@ -1,384 +1,552 @@
 /******************************************************************************
- * TeraNova-FPGA: 50x50 64-bit Matrix Multiplication Validation Application
+ * TeraNova-FPGA  --  FINAL BRANCH (rung 9): 50x50 matrix multiplication on the PL
+ * in signed Q8.8 fixed point, A/B/C in the PS DDR, on the ZCU102.
  *
- * Features:
- *   - Full 2500-element BRAM A & B write and readback verification
- *   - Independent 64-bit CPU golden reference calculation
- *   - PL DDR4 output buffer poisoning (0xDEADBEEFDEADBEEF) before each run
- *   - 64-byte cache-line aligned DCache flush/invalidate + DSB SY barriers
- *   - Strict pass criterion: GIC IRQ 121 received AND 0/2500 mismatches
- *   - Test modes: ALL_ONES, INCREMENTAL, ZERO, IDENTITY, SEEDED_RANDOM
- *   - Consecutive multi-run execution without global reset
+ * Hardware (scripts/final_rung9_bd.tcl, hdl/rung9/teranova_core.vhd):
+ *   - A, B and C are int16_t arrays (Q8.8: value = raw / 256) in the PS DDR at
+ *         A 0x8_0000_0000   B 0x8_0000_5000   C 0x8_0000_A000   (DDR high,
+ *     not used by the linker script), 50x50, row major, 5000 bytes each
+ *   - the PL reads A through S_AXI_HP0 and B through S_AXI_HP1 itself, in bursts,
+ *     multiplies with a new 5x5 block pair every clock cycle, rounds every result
+ *     to nearest (ties up) and saturates it to 16 bits, and writes C through HP0
+ *   - start = one toggle of AXI GPIO channel 1 (toggle2pulse makes the pulse),
+ *     done  = pl_ps_irq0 (IRQ 121, rising edge) + AXI GPIO channel 2
+ *
+ * The HP ports are NOT cache coherent, so per run the CPU
+ *   - FLUSHES A and B from its data cache before start
+ *   - writes a POISON pattern into C and flushes it (so "never written" shows)
+ *   - INVALIDATES C after done, then reads it
+ * All ranges are whole 64-byte cache lines (5056 bytes), and nothing else lives
+ * in those lines.
+ *
+ * Part 1, validation (Badr's 5-mode idea, consecutive runs without reset):
+ *   HELLO (twice), RANDOM, SATURATE, IDENTITY, ZERO. Every run is checked bit
+ *   for bit against a CPU reference that does exactly the hardware arithmetic
+ *   (exact sum of the 16x16 products, + 1/2 LSB, floor(/256), saturate).
+ *   HELLO is the data set of the simulation (sim/run_rtl_fx.py 'hello'): its
+ *   checksum must equal the one the simulation produced (printed as SIM-MATCH).
+ * Part 2, timing: N_TIMING_RUNS runs with RANDOM data; per run
+ *   flush A+B | PL compute (start -> done interrupt) | invalidate C + read C,
+ *   plus the CPU-only multiply of the same data, and (separately) the time the
+ *   CPU needs to convert float <-> Q8.8, which real data would also need.
+ *
+ * Start is ONE toggle per run on purpose: toggle2pulse makes a pulse on EVERY
+ * change of the GPIO level, so writing 0 and then 1 starts the PL at the 0
+ * already (from the second run on) and the timer, started at the 1, misses the
+ * first part of the run.
+ *
+ * Output: readable lines + "CSV,..." lines (see the end of this header).
+ *   CSV,check,<run>,<mode>,<mismatches>,<poison>,<irq>,<pass>
+ *   CSV,run,<run>,<flush_ns>,<compute_ns>,<readback_ns>,<total_ns>,<errors>,<polled>
+ *   CSV,burst,<run>,<flush_ns>,<invalidate_ns>,<read_ns>
+ *   CSV,cpu,<first_ns>,<best_ns>
+ *   CSV,convert,<float_to_q88_A_B_ns>,<q88_to_float_C_ns>
+ *   CSV,summary,<validation_passed>,<validation_runs>,<timing_passed>,<timing_runs>
  ******************************************************************************/
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 #include "platform.h"
 #include "xil_printf.h"
 #include "xparameters.h"
-#include "bram_write.h"
+#include "xparameters_ps.h"
 #include "xgpio.h"
-#include "sleep.h"
-#include "xstatus.h"
-#include <xiltimer.h>
-#include <xtimer_config.h>
 #include "xscugic.h"
 #include "xil_exception.h"
-#include "xparameters_ps.h"
-#include "xil_io.h"
 #include "xil_cache.h"
+#include "xil_io.h"
+#include "xstatus.h"
+#include "sleep.h"
+#include <xiltimer.h>
+#include <xtimer_config.h>
 
-/* --------------------------------------------------------------------------
- * Build-time Configuration
- * -------------------------------------------------------------------------- */
-#define TOP_MATRIX_SIZE    50U
-#define TOTAL_ELEMENTS     (TOP_MATRIX_SIZE * TOP_MATRIX_SIZE)
-#define RESULT_BYTES       (TOTAL_ELEMENTS * sizeof(uint64_t)) /* 20,000 bytes */
-#define CACHE_LINE_BYTES   64U
-#define RESULT_BYTES_ALIGN (((RESULT_BYTES + CACHE_LINE_BYTES - 1U) / CACHE_LINE_BYTES) * CACHE_LINE_BYTES) /* 20,032 bytes */
-#define POISON_VALUE       0xDEADBEEFDEADBEEFULL
+/* ----------------------------------------------------------------------------
+ * Configuration
+ * ------------------------------------------------------------------------- */
+#define N                 50
+#define NN                (N * N)
+#define FRAC              8                      /* Q8.8                           */
+#define QMAX              32767
+#define QMIN              (-32768)
+#define N_TIMING_RUNS     10
+#define N_CPU_REPEATS     5
+#define TIMEOUT_US        1000000ULL             /* give up waiting after 1 s      */
 
-typedef enum {
-    MODE_ALL_ONES    = 0,
-    MODE_INCREMENTAL = 1, /* A[idx]=idx+1, B[idx]=idx+7 -> C[0][0]=2,091,425 */
-    MODE_ZERO        = 2, /* A=0, B=nonzero -> C=0 (verifies poison overwrite) */
-    MODE_IDENTITY    = 3, /* A=non-trivial 64-bit, B=I_50 -> C==A */
-    MODE_RANDOM      = 4  /* Seeded 28-bit positive random (< 2^28, sum < 2^62) */
-} MatrixTestMode;
-
-/* Default build mode: override via -DBUILD_PRIMARY_MODE=0 (All-Ones) or 1 (Incremental) */
-#ifndef BUILD_PRIMARY_MODE
-#define BUILD_PRIMARY_MODE 0
+/* must match A_BASE / B_BASE / C_BASE in the block design (final_rung9_bd.tcl) */
+#ifndef TN_DDR_BASE
+#define TN_DDR_BASE       0x800000000ULL         /* PS DDR high                    */
 #endif
+#define A_ADDR            (TN_DDR_BASE + 0x0000ULL)
+#define B_ADDR            (TN_DDR_BASE + 0x5000ULL)
+#define C_ADDR            (TN_DDR_BASE + 0xA000ULL)
 
-/* Set to 1 to run a consecutive multi-mode suite back-to-back without global reset */
-#ifndef RUN_CONSECUTIVE_SUITE
-#define RUN_CONSECUTIVE_SUITE 1
+#define MAT_BYTES         (NN * sizeof(int16_t))                     /* 5000 */
+#define CACHE_LINE        64U
+#define MAT_BYTES_ALIGN   (((MAT_BYTES + CACHE_LINE - 1U) / CACHE_LINE) * CACHE_LINE) /* 5056 */
+#define POISON            ((int16_t)0xDEAD)
+
+#define GPIO_ADDRESS      XPAR_AXI_GPIO_0_BASEADDR   /* as in Badr's validated app */
+#define GPIO_START_CH     1                           /* output: start toggle      */
+#define GPIO_DONE_CH      2                           /* input : done level        */
+#define DONE_IRQ_ID       XPS_FPGA0_INT_ID            /* pl_ps_irq0[0] = 121       */
+
+/* HELLO data set: checksum of C from the simulation (sim/run_rtl_fx.py 'hello',
+ * tb_teranova_core and ladder step 9 all give these values) */
+#define SIM_HELLO_SUM      764
+#define SIM_HELLO_WSUM     0x999C1845u
+#define SIM_HELLO_C0       32
+#define SIM_HELLO_CLAST    15
+
+typedef enum { MODE_HELLO, MODE_RANDOM, MODE_SATURATE, MODE_IDENTITY, MODE_ZERO } mode_t_;
+
+/* ----------------------------------------------------------------------------
+ * Globals
+ * ------------------------------------------------------------------------- */
+static XGpio   Gpio;
+static XScuGic Intc;
+static volatile int   irq_received = 0;
+static volatile XTime irq_time     = 0;
+static u32 start_level = 0;
+
+static int16_t *const A = (int16_t *)(UINTPTR)A_ADDR;    /* shared with the PL */
+static int16_t *const B = (int16_t *)(UINTPTR)B_ADDR;
+static int16_t *const C = (int16_t *)(UINTPTR)C_ADDR;
+static int16_t *C_ref;                                    /* heap */
+static int16_t  C_hw[NN];
+
+/* wait until all memory accesses are complete (dsb sy); the #else is only for
+ * the off-board test build (sim/final/app_host_test) */
+static inline void barrier(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    __asm__ volatile("" ::: "memory");
 #endif
-
-/* --------------------------------------------------------------------------
- * Peripheral Addresses (from xparameters.h)
- *   On ZynqMP A53 standalone BSP (translation_table.S), 0x04_0000_0000 to
- *   0x07_FFFF_FFFF is mapped as Device (Strongly Ordered / nGnRnE). Aligned
- *   DCache maintenance + DSB barriers are retained for portability if PL DDR4
- *   is remapped to Normal Cacheable memory.
- * -------------------------------------------------------------------------- */
-#define BRAM_MATRIX_A_BASEADDR XPAR_AXI_BRAM_CTRL_1_BASEADDR /* 0x500010000 */
-#define BRAM_MATRIX_B_BASEADDR XPAR_AXI_BRAM_CTRL_3_BASEADDR /* 0x500000000 */
-#define DRAM_RETURN_BASEADDR   XPAR_DDR4_0_BASEADDRESS       /* 0x400000000 */
-#define GPIO_ADDRESS           XPAR_AXI_GPIO_0_BASEADDR      /* 0xB0000000  */
-
-static XGpio Gpio;
-static XScuGic IntcInstance;
-static volatile int interrupt_received = 0;
-
-static uint64_t *test_MatrixA = NULL;
-static uint64_t *test_MatrixB = NULL;
-static uint64_t *test_MatrixC = NULL;
-static uint64_t *reconstructed_MatrixA = NULL;
-static uint64_t *reconstructed_MatrixB = NULL;
-
-/* Deterministic 64-bit xorshift PRNG for reproducible random matrix tests */
-static uint64_t prng_next(uint64_t *state)
-{
-    uint64_t x = *state;
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    *state = x;
-    return x;
 }
 
-static const char *mode_name(MatrixTestMode mode)
-{
-    switch (mode) {
-        case MODE_ALL_ONES:    return "ALL_ONES";
-        case MODE_INCREMENTAL: return "INCREMENTAL (A=idx+1, B=idx+7)";
-        case MODE_ZERO:        return "ZERO (A=0, B=nonzero)";
-        case MODE_IDENTITY:    return "IDENTITY (A x I_50 = A)";
-        case MODE_RANDOM:      return "SEEDED_RANDOM (28-bit positive)";
-        default:               return "UNKNOWN";
-    }
+/* ----------------------------------------------------------------------------
+ * Timing helpers
+ * ------------------------------------------------------------------------- */
+static uint64_t ticks_to_ns(XTime t) { return ((uint64_t)t * 1000000000ULL) / COUNTS_PER_SECOND; }
+static uint64_t ticks_to_us(XTime t) { return ((uint64_t)t * 1000000ULL) / COUNTS_PER_SECOND; }
+static void print_us(uint64_t ns) {                       /* 1234567 -> "1234.57" */
+    uint64_t r = (ns + 5) / 10;
+    printf("%7llu.%02llu", (unsigned long long)(r / 100), (unsigned long long)(r % 100));
 }
 
-static void DoneISR(void *CallbackRef)
-{
-    (void)CallbackRef;
-    interrupt_received = 1;
+typedef struct { uint64_t min, max, sum; int n; } stat_t;
+static void stat_add(stat_t *s, uint64_t v) {
+    if (s->n == 0 || v < s->min) s->min = v;
+    if (s->n == 0 || v > s->max) s->max = v;
+    s->sum += v; s->n++;
+}
+static void stat_print(const char *name, const stat_t *s) {
+    printf("%-36s", name);
+    if (s->n == 0) { printf("   (no valid runs)\n"); return; }
+    print_us(s->min); printf("  "); print_us(s->sum / (uint64_t)s->n); printf("  "); print_us(s->max);
+    printf("\n");
 }
 
-static int SetupInterruptSystem(void)
-{
-    int Status;
-    XScuGic_Config *IntcConfig = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
-    if (IntcConfig == NULL) {
-        xil_printf("FATAL: GIC config lookup failed\n\r");
-        return XST_FAILURE;
-    }
+/* ----------------------------------------------------------------------------
+ * Interrupt (API calls as in Badr's hardware-validated app)
+ * ------------------------------------------------------------------------- */
+static void done_isr(void *ref) {
+    (void)ref;
+    XTime_GetTime((XTime *)&irq_time);
+    irq_received = 1;
+    XScuGic_Disable(&Intc, DONE_IRQ_ID);       /* one interrupt per run */
+}
 
-    Status = XScuGic_CfgInitialize(&IntcInstance, IntcConfig, IntcConfig->CpuBaseAddress);
-    if (Status != XST_SUCCESS) {
-        xil_printf("FATAL: GIC initialization failed\n\r");
-        return XST_FAILURE;
-    }
-
+static int init_interrupts(void) {
+    XScuGic_Config *cfg = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
+    if (cfg == NULL) return XST_FAILURE;
+    if (XScuGic_CfgInitialize(&Intc, cfg, cfg->CpuBaseAddress) != XST_SUCCESS) return XST_FAILURE;
     Xil_ExceptionInit();
     Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_INT,
-                                 (Xil_ExceptionHandler)XScuGic_InterruptHandler,
-                                 &IntcInstance);
-
-    Status = XScuGic_Connect(&IntcInstance, XPS_FPGA0_INT_ID,
-                             (Xil_ExceptionHandler)DoneISR, NULL);
-    if (Status != XST_SUCCESS) {
-        xil_printf("FATAL: Interrupt connect failed\n\r");
+                                 (Xil_ExceptionHandler)XScuGic_InterruptHandler, &Intc);
+    if (XScuGic_Connect(&Intc, DONE_IRQ_ID, (Xil_ExceptionHandler)done_isr, NULL) != XST_SUCCESS)
         return XST_FAILURE;
-    }
-
-    /* DONE is a rising-edge interrupt from PL RAM_INTERFACE */
-    XScuGic_SetPriorityTriggerType(&IntcInstance, XPS_FPGA0_INT_ID, 0xA0, 0x3);
-    XScuGic_Enable(&IntcInstance, XPS_FPGA0_INT_ID);
+    XScuGic_SetPriorityTriggerType(&Intc, DONE_IRQ_ID, 0xA0, 0x3);   /* rising edge */
     Xil_ExceptionEnable();
-
-    xil_printf("GIC initialized (IRQ %d, Rising-Edge)\n\r", XPS_FPGA0_INT_ID);
     return XST_SUCCESS;
 }
 
-static void populate_matrices(MatrixTestMode mode, uint64_t seed)
-{
-    uint64_t rng = (seed == 0ULL) ? 0x1337CAFEULL : seed;
-    for (size_t i = 0; i < TOP_MATRIX_SIZE; i++) {
-        for (size_t j = 0; j < TOP_MATRIX_SIZE; j++) {
-            size_t idx = i * TOP_MATRIX_SIZE + j;
-            switch (mode) {
-                case MODE_ALL_ONES:
-                    test_MatrixA[idx] = 1ULL;
-                    test_MatrixB[idx] = 1ULL;
-                    break;
-                case MODE_INCREMENTAL:
-                    test_MatrixA[idx] = (uint64_t)(idx + 1U);
-                    test_MatrixB[idx] = (uint64_t)(idx + 7U);
-                    break;
-                case MODE_ZERO:
-                    test_MatrixA[idx] = 0ULL;
-                    test_MatrixB[idx] = (prng_next(&rng) & 0x00FFFFFFULL) + 1ULL;
-                    break;
-                case MODE_IDENTITY:
-                    test_MatrixA[idx] = (((uint64_t)(idx + 1U)) << 20) + (uint64_t)(idx * 13U + 7U);
-                    test_MatrixB[idx] = (i == j) ? 1ULL : 0ULL;
-                    break;
-                case MODE_RANDOM:
-                    /* 28-bit non-negative integers -> max sum 50*2^56 < 2^62 < 2^63 */
-                    test_MatrixA[idx] = prng_next(&rng) & 0x0FFFFFFFULL;
-                    test_MatrixB[idx] = prng_next(&rng) & 0x0FFFFFFFULL;
-                    break;
-            }
-        }
-    }
+/* ----------------------------------------------------------------------------
+ * Data and the CPU reference
+ * ------------------------------------------------------------------------- */
+static uint64_t prng_next(uint64_t *s) {       /* xorshift64, reproducible */
+    uint64_t x = *s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; *s = x; return x;
+}
+/* uniform integer in [lo, hi] */
+static int16_t rnd(uint64_t *s, int lo, int hi) {
+    return (int16_t)(lo + (int)((prng_next(s) >> 16) % (uint64_t)(hi - lo + 1)));
 }
 
-static int run_single_test(int run_num, MatrixTestMode mode, uint64_t seed)
-{
-    xil_printf("\n\r--------------------------------------------------------\n\r");
-    xil_printf("RUN %d: Mode = %s (seed = %llu)\n\r",
-               run_num, mode_name(mode), (unsigned long long)seed);
-    xil_printf("--------------------------------------------------------\n\r");
-
-    /* 1. Poison PL DDR4 result buffer + flush aligned cache lines */
-    for (size_t i = 0; i < TOTAL_ELEMENTS; i++) {
-        Xil_Out64(DRAM_RETURN_BASEADDR + i * sizeof(uint64_t), POISON_VALUE);
+static const char *mode_name(mode_t_ m) {
+    switch (m) {
+    case MODE_HELLO:    return "HELLO (simulation data)";
+    case MODE_RANDOM:   return "RANDOM (-1 .. +1)";
+    case MODE_SATURATE: return "SATURATE (-8 .. +8, ~40% saturate)";
+    case MODE_IDENTITY: return "IDENTITY (A x I = A, full 16-bit A)";
+    case MODE_ZERO:     return "ZERO (A = 0, C must be 0)";
     }
-    __asm__ volatile("dsb sy" ::: "memory");
-    Xil_DCacheFlushRange((INTPTR)DRAM_RETURN_BASEADDR, RESULT_BYTES_ALIGN);
-    __asm__ volatile("dsb sy" ::: "memory");
-
-    u64 before_val = Xil_In64(DRAM_RETURN_BASEADDR);
-    if (before_val != POISON_VALUE) {
-        xil_printf("WARNING: DDR base poison check mismatch (got 0x%016llx)\n\r",
-                   (unsigned long long)before_val);
-    }
-
-    /* 2. Populate matrices & write to BRAM A and BRAM B */
-    populate_matrices(mode, seed);
-    for (size_t idx = 0; idx < TOTAL_ELEMENTS; idx++) {
-        bram_write_64(BRAM_MATRIX_A_BASEADDR, idx, test_MatrixA[idx]);
-        bram_write_64(BRAM_MATRIX_B_BASEADDR, idx, test_MatrixB[idx]);
-    }
-    __asm__ volatile("dsb sy" ::: "memory");
-
-    /* 3. Full 2500-element BRAM A & B readback verification */
-    int err_a = 0, err_b = 0;
-    for (size_t idx = 0; idx < TOTAL_ELEMENTS; idx++) {
-        reconstructed_MatrixA[idx] = bram_read_64(BRAM_MATRIX_A_BASEADDR, idx);
-        reconstructed_MatrixB[idx] = bram_read_64(BRAM_MATRIX_B_BASEADDR, idx);
-        if (reconstructed_MatrixA[idx] != test_MatrixA[idx]) {
-            if (err_a < 5) {
-                xil_printf("  BRAM A mismatch [%d]: exp=0x%016llx got=0x%016llx\n\r",
-                           (int)idx, (unsigned long long)test_MatrixA[idx],
-                           (unsigned long long)reconstructed_MatrixA[idx]);
-            }
-            err_a++;
-        }
-        if (reconstructed_MatrixB[idx] != test_MatrixB[idx]) {
-            if (err_b < 5) {
-                xil_printf("  BRAM B mismatch [%d]: exp=0x%016llx got=0x%016llx\n\r",
-                           (int)idx, (unsigned long long)test_MatrixB[idx],
-                           (unsigned long long)reconstructed_MatrixB[idx]);
-            }
-            err_b++;
-        }
-    }
-    xil_printf("BRAM A verify: %s (%d/2500 mm) | BRAM B verify: %s (%d/2500 mm)\n\r",
-               (err_a == 0) ? "PASS" : "FAIL", err_a,
-               (err_b == 0) ? "PASS" : "FAIL", err_b);
-    if (err_a != 0 || err_b != 0) {
-        xil_printf("FATAL: BRAM payload verification failed. Aborting run %d.\n\r", run_num);
-        return XST_FAILURE;
-    }
-
-    /* 4. Independent CPU 64-bit golden reference */
-    for (size_t i = 0; i < TOP_MATRIX_SIZE; i++) {
-        for (size_t j = 0; j < TOP_MATRIX_SIZE; j++) {
-            uint64_t sum = 0ULL;
-            for (size_t k = 0; k < TOP_MATRIX_SIZE; k++) {
-                sum += reconstructed_MatrixA[i * TOP_MATRIX_SIZE + k] *
-                       reconstructed_MatrixB[k * TOP_MATRIX_SIZE + j];
-            }
-            test_MatrixC[i * TOP_MATRIX_SIZE + j] = sum;
-        }
-    }
-    xil_printf("Golden C[0][0] = %llu (0x%016llx)\n\r",
-               (unsigned long long)test_MatrixC[0], (unsigned long long)test_MatrixC[0]);
-
-    /* 5. Clear & rearm interrupt flag, pulse START via AXI GPIO Ch1 */
-    XGpio_DiscreteWrite(&Gpio, 1, 0);
-    __asm__ volatile("dsb sy" ::: "memory");
-    usleep(10);
-    interrupt_received = 0;
-    __asm__ volatile("dsb sy" ::: "memory");
-
-    XTime t_start, t_end, t_now;
-    XTime_GetTime(&t_start);
-    XGpio_DiscreteWrite(&Gpio, 1, 1);
-
-    /* Wait for completion interrupt with 1-second timeout */
-    while (!interrupt_received) {
-        XTime_GetTime(&t_now);
-        if ((t_now - t_start) > COUNTS_PER_SECOND) {
-            break;
-        }
-    }
-    XTime_GetTime(&t_end);
-    u64 elapsed_us = ((u64)(t_end - t_start) * 1000000ULL) / COUNTS_PER_SECOND;
-
-    /* 6. Invalidate aligned DCache range + barrier before reading PL DDR4 */
-    __asm__ volatile("dsb sy" ::: "memory");
-    Xil_DCacheInvalidateRange((INTPTR)DRAM_RETURN_BASEADDR, RESULT_BYTES_ALIGN);
-    __asm__ volatile("dsb sy" ::: "memory");
-
-    u32 gpio_done = XGpio_DiscreteRead(&Gpio, 2) & 0x1U;
-    xil_printf("IRQ: %s | GPIO DONE: %u | Runtime: %llu us\n\r",
-               interrupt_received ? "RECEIVED" : "TIMEOUT",
-               (unsigned)gpio_done, (unsigned long long)elapsed_us);
-
-    /* 7. Full 2500-element comparison & mismatch classification */
-    int cnt_ok = 0, cnt_zero = 0, cnt_poison = 0, cnt_other = 0, total_mm = 0;
-    for (size_t i = 0; i < TOP_MATRIX_SIZE; i++) {
-        for (size_t j = 0; j < TOP_MATRIX_SIZE; j++) {
-            size_t idx = i * TOP_MATRIX_SIZE + j;
-            u64 got = Xil_In64(DRAM_RETURN_BASEADDR + idx * sizeof(uint64_t));
-            u64 exp = test_MatrixC[idx];
-            if (got == exp) {
-                cnt_ok++;
-            } else {
-                if (got == 0ULL) cnt_zero++;
-                else if (got == POISON_VALUE) cnt_poison++;
-                else cnt_other++;
-                if (total_mm < 10) {
-                    xil_printf("  Mismatch C[%d][%d]: exp=%llu (0x%016llx), got=%llu (0x%016llx)\n\r",
-                               (int)i, (int)j,
-                               (unsigned long long)exp, (unsigned long long)exp,
-                               (unsigned long long)got, (unsigned long long)got);
-                }
-                total_mm++;
-            }
-        }
-    }
-
-    xil_printf("Results: OK=%d/2500 | Zero=%d | Poison=%d | Other=%d | Mismatches=%d\n\r",
-               cnt_ok, cnt_zero, cnt_poison, cnt_other, total_mm);
-
-    int passed = (interrupt_received == 1) && (total_mm == 0);
-    xil_printf("RUN %d VERDICT: %s\n\r", run_num, passed ? "PASS" : "FAIL");
-    return passed ? XST_SUCCESS : XST_FAILURE;
+    return "?";
 }
 
-int main(void)
-{
+static void fill(mode_t_ m, uint64_t seed) {
+    uint64_t s = seed ? seed : 0x1337CAFEULL;
+    for (int i = 0; i < N; i++)
+        for (int j = 0; j < N; j++) {
+            int k = i * N + j;
+            switch (m) {
+            case MODE_HELLO:    A[k] = (int16_t)(((k % 23) - 11) * 8);
+                                B[k] = (int16_t)(((k % 19) - 9) * 12);           break;
+            case MODE_RANDOM:   A[k] = rnd(&s, -256, 255);   B[k] = rnd(&s, -256, 255);   break;
+            case MODE_SATURATE: A[k] = rnd(&s, -2048, 2047); B[k] = rnd(&s, -2048, 2047); break;
+            case MODE_IDENTITY: A[k] = rnd(&s, QMIN, QMAX);  B[k] = (int16_t)(i == j ? 256 : 0); break;
+            case MODE_ZERO:     A[k] = 0;                    B[k] = rnd(&s, -2048, 2047); break;
+            }
+        }
+}
+
+/* floor(x / 2^FRAC) for any sign (no reliance on >> of negative numbers) */
+static int64_t floor_shift(int64_t x) {
+    const int64_t d = (int64_t)1 << FRAC;
+    return x >= 0 ? x / d : -((-x + d - 1) / d);
+}
+
+/* exactly the hardware arithmetic: exact sum, + 1/2 LSB, floor, saturate */
+static int cpu_reference(const int16_t *a, const int16_t *b, int16_t *c) {
+    int sat = 0;
+    for (int i = 0; i < N; i++)
+        for (int j = 0; j < N; j++) {
+            int64_t s = 0;
+            for (int k = 0; k < N; k++) s += (int32_t)a[i * N + k] * (int32_t)b[k * N + j];
+            int64_t v = floor_shift(s + ((int64_t)1 << (FRAC - 1)));
+            if (v > QMAX)      { v = QMAX; sat++; }
+            else if (v < QMIN) { v = QMIN; sat++; }
+            c[i * N + j] = (int16_t)v;
+        }
+    return sat;
+}
+
+/* checksums of the HELLO result, to compare with the simulation */
+static void checksum(const int16_t *c, int32_t *sum, uint32_t *wsum) {
+    int32_t s = 0; uint32_t w = 0;
+    for (int k = 0; k < NN; k++) { s += c[k]; w += (uint32_t)(k + 1) * (uint32_t)(uint16_t)c[k]; }
+    *sum = s; *wsum = w;
+}
+
+/* The CPU can reach the three buffers and they are really in the DDR. */
+static int check_buffers(void) {
+    int16_t *buf[3] = {A, B, C};
+    int bad = 0;
+    for (int b = 0; b < 3; b++) {
+        for (int k = 0; k < (int)(MAT_BYTES_ALIGN / 2); k++) buf[b][k] = (int16_t)(0x5A00 ^ (b << 12) ^ k);
+        Xil_DCacheFlushRange((INTPTR)buf[b], MAT_BYTES_ALIGN);
+        Xil_DCacheInvalidateRange((INTPTR)buf[b], MAT_BYTES_ALIGN);
+        barrier();
+        for (int k = 0; k < (int)(MAT_BYTES_ALIGN / 2); k++)
+            if (buf[b][k] != (int16_t)(0x5A00 ^ (b << 12) ^ k)) bad++;
+    }
+    return bad;
+}
+
+/* ----------------------------------------------------------------------------
+ * One run on the PL with the data that is in A and B now (CPU side, cached).
+ * Returns the number of mismatches against C_ref (or -1 if done never came).
+ * ------------------------------------------------------------------------- */
+enum { PH_LOAD, PH_COMPUTE, PH_READBACK, PH_TOTAL, PH_COUNT };
+typedef struct { uint64_t t_ns[PH_COUNT], part_ns[3]; int polled, poison, irq; } run_info_t;
+
+static int pl_run(int run, run_info_t *ri) {
+    XTime t0, t1, t2, t3, t4, t5, t6;
+    memset(ri, 0, sizeof(*ri));
+
+    /* C: poison, then push to the DDR and drop from the cache (not timed) */
+    for (int k = 0; k < (int)(MAT_BYTES_ALIGN / 2); k++) C[k] = POISON;
+    barrier();
+    Xil_DCacheFlushRange((INTPTR)C, MAT_BYTES_ALIGN);
+    barrier();
+
+    /* 1. "load": push A and B from the cache to the DDR */
+    XTime_GetTime(&t0);
+    Xil_DCacheFlushRange((INTPTR)A, MAT_BYTES_ALIGN);
+    Xil_DCacheFlushRange((INTPTR)B, MAT_BYTES_ALIGN);
+    barrier();
+    XTime_GetTime(&t1);
+
+    /* 2. start: ONE toggle of the start GPIO. Enable the interrupt first and
+     * give a stale pending edge (e.g. from a run before the GIC was set up)
+     * 2 us to be taken; such an interrupt is thrown away. */
+    irq_received = 0;
+    XScuGic_Enable(&Intc, DONE_IRQ_ID);
+    XTime w0, w1;
+    XTime_GetTime(&w0);
+    do { XTime_GetTime(&w1); } while (ticks_to_ns(w1 - w0) < 2000);
+    if (irq_received) {
+        printf("        (an old pending done interrupt was thrown away)\n");
+        irq_received = 0;
+        XScuGic_Enable(&Intc, DONE_IRQ_ID);
+    }
+    int seen_low = ((XGpio_DiscreteRead(&Gpio, GPIO_DONE_CH) & 1u) == 0);
+    start_level ^= 1u;
+    barrier();
+    XTime_GetTime(&t2);
+    XGpio_DiscreteWrite(&Gpio, GPIO_START_CH, start_level);
+
+    /* 3. wait for done: interrupt (exact) and GPIO poll (cross-check) */
+    XTime now, t_poll = 0;
+    do {
+        XTime_GetTime(&now);
+        if (!t_poll) {
+            u32 d = XGpio_DiscreteRead(&Gpio, GPIO_DONE_CH) & 1u;
+            if (!d)            seen_low = 1;
+            else if (seen_low) t_poll = now;
+        }
+        if (t_poll && ticks_to_us(now - t_poll) > 100) break;
+    } while (!irq_received && ticks_to_us(now - t2) < TIMEOUT_US);
+
+    if (irq_received) {
+        t3 = irq_time; ri->irq = 1;
+    } else if (t_poll) {
+        t3 = t_poll; ri->polled = 1;
+    } else {
+        u32 done_level = XGpio_DiscreteRead(&Gpio, GPIO_DONE_CH) & 1u;
+        printf("Run %2d: no done after %llu us (no interrupt, no rise on GPIO2), done = %u\n", run,
+               (unsigned long long)ticks_to_us(now - t2), (unsigned)done_level);
+        XScuGic_Disable(&Intc, DONE_IRQ_ID);
+        if (!done_level) return -1;
+        printf("        done is high but its rise was not seen; checking C, compute time not valid.\n");
+        t3 = now; ri->polled = 2;
+    }
+
+    /* 4. read-back: drop C from the cache, then read it from the DDR */
+    barrier();
+    XTime_GetTime(&t4);
+    Xil_DCacheInvalidateRange((INTPTR)C, MAT_BYTES_ALIGN);
+    barrier();
+    XTime_GetTime(&t5);
+    for (int k = 0; k < NN; k++) C_hw[k] = C[k];
+    XTime_GetTime(&t6);
+
+    int errors = 0;
+    for (int k = 0; k < NN; k++) {
+        if (C_hw[k] != C_ref[k]) {
+            if (C_hw[k] == POISON) ri->poison++;
+            if (errors < 5)
+                printf("        mismatch C[%d][%d]: got %d expected %d%s\n", k / N, k % N,
+                       C_hw[k], C_ref[k], C_hw[k] == POISON ? " (never written)" : "");
+            errors++;
+        }
+    }
+    /* the 28 bytes after C in the last cache line must still hold the poison
+     * (the PL's last beat covers 8 of them with byte strobes off) */
+    for (int k = NN; k < (int)(MAT_BYTES_ALIGN / 2); k++)
+        if (C[k] != POISON) {
+            if (errors < 5) printf("        bytes after C were overwritten (index %d = %d)\n", k, C[k]);
+            errors++;
+        }
+
+    ri->part_ns[0] = ticks_to_ns(t1 - t0);
+    ri->part_ns[1] = ticks_to_ns(t5 - t4);
+    ri->part_ns[2] = ticks_to_ns(t6 - t5);
+    ri->t_ns[PH_LOAD]     = ri->part_ns[0];
+    ri->t_ns[PH_COMPUTE]  = ticks_to_ns(t3 - t2);
+    ri->t_ns[PH_READBACK] = ri->part_ns[1] + ri->part_ns[2];
+    ri->t_ns[PH_TOTAL]    = ri->t_ns[PH_LOAD] + ri->t_ns[PH_COMPUTE] + ri->t_ns[PH_READBACK];
+    if (t_poll && ri->irq)
+        printf("        (GPIO poll saw done %lld ns %s the interrupt)\n",
+               (long long)(t_poll > t3 ? ticks_to_ns(t_poll - t3) : ticks_to_ns(t3 - t_poll)),
+               t_poll > t3 ? "after" : "before");
+    return errors;
+}
+
+/* ------------------------------------------------------------------------- */
+int main(void) {
     init_platform();
-
-    xil_printf("\n\r========================================================\n\r");
-    xil_printf("   TeraNova-FPGA: Matrix Multiplication Validation      \n\r");
-    xil_printf("   Primary Build Mode: %s\n\r",
-               (BUILD_PRIMARY_MODE == 0) ? "ALL_ONES" : "INCREMENTAL");
-    xil_printf("   DDR Buffer: 0x%09llx (%u B, %u B cache-aligned)\n\r",
-               (unsigned long long)DRAM_RETURN_BASEADDR,
-               (unsigned)RESULT_BYTES, (unsigned)RESULT_BYTES_ALIGN);
-    xil_printf("========================================================\n\r");
+    printf("\n==============================================================\n");
+    printf(" TeraNova-FPGA final branch (rung 9): 50x50 Q8.8 on the PL\n");
+#if defined(__OPTIMIZE__)
+    printf(" Build: optimised\n");
+#else
+    printf(" Build: NOT optimised (-O0)\n");
+#endif
+    printf(" Timer: %llu ticks per second\n", (unsigned long long)COUNTS_PER_SECOND);
+    printf(" Buffers (PS DDR): A 0x%llx  B 0x%llx  C 0x%llx  (%u bytes, %u with cache lines)\n",
+           (unsigned long long)A_ADDR, (unsigned long long)B_ADDR, (unsigned long long)C_ADDR,
+           (unsigned)MAT_BYTES, (unsigned)MAT_BYTES_ALIGN);
+    printf(" Simulation: PL 1402 cycles = 14.0 us at 100 MHz (baseline 101186 = 1011.9 us)\n");
+    printf("==============================================================\n");
 
     if (XGpio_Initialize(&Gpio, GPIO_ADDRESS) != XST_SUCCESS) {
-        xil_printf("FATAL: AXI GPIO init failed at 0x%08x\n\r", (unsigned)GPIO_ADDRESS);
-        cleanup_platform();
-        return XST_FAILURE;
+        printf("FATAL: AXI GPIO init failed\n"); cleanup_platform(); return XST_FAILURE;
     }
-    XGpio_SetDataDirection(&Gpio, 1, 0x0); /* Ch1: START output */
-    XGpio_SetDataDirection(&Gpio, 2, 0x1); /* Ch2: DONE input   */
+    XGpio_SetDataDirection(&Gpio, GPIO_START_CH, 0x0);   /* output */
+    XGpio_SetDataDirection(&Gpio, GPIO_DONE_CH, 0x1);    /* input  */
+    /* Known start level 0. If an earlier program left it at 1, this write is a
+     * toggle and starts one PL run; it is over long before the 1 ms wait ends,
+     * and the buffers are filled only afterwards. */
+    XGpio_DiscreteWrite(&Gpio, GPIO_START_CH, 0);
+    start_level = 0;
+    usleep(1000);
 
-    if (SetupInterruptSystem() != XST_SUCCESS) {
-        cleanup_platform();
-        return XST_FAILURE;
+    int bad = check_buffers();
+    if (bad) {
+        printf("FATAL: buffer check failed (%d values wrong) - is the PS DDR high mapped?\n", bad);
+        cleanup_platform(); return XST_FAILURE;
+    }
+    printf("Buffer check: CPU can write, flush, invalidate and read A, B and C (ok)\n");
+
+    if (init_interrupts() != XST_SUCCESS) {
+        printf("FATAL: interrupt init failed\n"); cleanup_platform(); return XST_FAILURE;
+    }
+    printf("GIC: IRQ %d, rising edge\n", DONE_IRQ_ID);
+
+    C_ref = (int16_t *)malloc(MAT_BYTES);
+    float *Af = (float *)malloc(NN * sizeof(float));
+    float *Bf = (float *)malloc(NN * sizeof(float));
+    float *Cf = (float *)malloc(NN * sizeof(float));
+    int16_t *cpu_c = (int16_t *)malloc(MAT_BYTES);
+    if (!C_ref || !Af || !Bf || !Cf || !cpu_c) {
+        printf("FATAL: malloc failed\n"); cleanup_platform(); return XST_FAILURE;
     }
 
-    test_MatrixA          = (uint64_t *)malloc(RESULT_BYTES);
-    test_MatrixB          = (uint64_t *)malloc(RESULT_BYTES);
-    test_MatrixC          = (uint64_t *)malloc(RESULT_BYTES);
-    reconstructed_MatrixA = (uint64_t *)malloc(RESULT_BYTES);
-    reconstructed_MatrixB = (uint64_t *)malloc(RESULT_BYTES);
-    if (!test_MatrixA || !test_MatrixB || !test_MatrixC ||
-        !reconstructed_MatrixA || !reconstructed_MatrixB) {
-        xil_printf("FATAL: malloc failed (requires >= 1 MiB heap in lscript.ld)\n\r");
-        cleanup_platform();
-        return XST_FAILURE;
+    /* ---------------- Part 1: validation, consecutive runs, no reset ---------- */
+    const mode_t_ modes[] = {MODE_HELLO, MODE_HELLO, MODE_RANDOM, MODE_SATURATE, MODE_IDENTITY, MODE_ZERO};
+    const uint64_t seeds[] = {0, 0, 101, 202, 303, 404};
+    const int n_val = (int)(sizeof(modes) / sizeof(modes[0]));
+    int val_pass = 0, sim_match = -1;
+    printf("\n--- Part 1: validation (%d consecutive runs without reset) ---\n", n_val);
+    for (int r = 0; r < n_val; r++) {
+        run_info_t ri;
+        fill(modes[r], seeds[r]);
+        int nsat = cpu_reference(A, B, C_ref);
+        printf("Run %d: %s, %d of 2500 results saturate\n", r + 1, mode_name(modes[r]), nsat);
+        int e = pl_run(r + 1, &ri);
+        int ok = (e == 0) && ri.irq;
+        if (modes[r] == MODE_HELLO && e == 0) {
+            int32_t s; uint32_t w;
+            checksum(C_hw, &s, &w);
+            int m = (s == SIM_HELLO_SUM && w == SIM_HELLO_WSUM &&
+                     C_hw[0] == SIM_HELLO_C0 && C_hw[NN - 1] == SIM_HELLO_CLAST);
+            printf("        checksum %ld / 0x%08lx, C[0][0] = %d, C[49][49] = %d -> SIM-MATCH: %s\n",
+                   (long)s, (unsigned long)w, C_hw[0], C_hw[NN - 1], m ? "YES" : "NO");
+            if (sim_match != 0) sim_match = m;
+            ok = ok && m;
+        }
+        printf("        compute "); print_us(ri.t_ns[PH_COMPUTE]);
+        printf(" us%s | mismatches %d (never written %d) | IRQ %s -> %s\n",
+               ri.polled == 1 ? " (GPIO)" : ri.polled == 2 ? " (n/a)" : "",
+               e < 0 ? NN : e, ri.poison, ri.irq ? "yes" : "NO", ok ? "PASS" : "FAIL");
+        printf("CSV,check,%d,%d,%d,%d,%d,%d\n", r + 1, (int)modes[r], e < 0 ? NN : e, ri.poison, ri.irq, ok);
+        val_pass += ok;
     }
 
-    int failures = 0;
-    MatrixTestMode primary = (BUILD_PRIMARY_MODE == 0) ? MODE_ALL_ONES : MODE_INCREMENTAL;
+    /* ---------------- Part 2: timing --------------------------------------------- */
+    printf("\n--- Part 2: timing, %d runs with RANDOM data (times in us) ---\n", N_TIMING_RUNS);
+    fill(MODE_RANDOM, 4242);
+    cpu_reference(A, B, C_ref);
 
-    /* Run 1: Primary build mode */
-    if (run_single_test(1, primary, 101ULL) != XST_SUCCESS) failures++;
-
-#if RUN_CONSECUTIVE_SUITE
-    /* Consecutive back-to-back runs without global reset */
-    if (run_single_test(2, primary, 202ULL) != XST_SUCCESS) failures++;
-    if (run_single_test(3, MODE_ZERO, 303ULL) != XST_SUCCESS) failures++;
-    if (run_single_test(4, MODE_IDENTITY, 404ULL) != XST_SUCCESS) failures++;
-    if (run_single_test(5, MODE_RANDOM, 1337ULL) != XST_SUCCESS) failures++;
-#endif
-
-    xil_printf("\n\r========================================================\n\r");
-    if (failures == 0) {
-        xil_printf("*** OVERALL HARDWARE VALIDATION: PASS (0 failed runs) ***\n\r");
-    } else {
-        xil_printf("*** OVERALL HARDWARE VALIDATION: FAIL (%d failed runs) ***\n\r", failures);
+    /* CPU-only multiply of the same data (same arithmetic, results in cpu_c) */
+    stat_t cpu = {0};
+    uint64_t cpu_first = 0;
+    for (int r = 0; r < N_CPU_REPEATS; r++) {
+        XTime c0, c1;
+        XTime_GetTime(&c0);
+        cpu_reference(A, B, cpu_c);
+        XTime_GetTime(&c1);
+        uint64_t ns = ticks_to_ns(c1 - c0);
+        if (r == 0) cpu_first = ns;
+        stat_add(&cpu, ns);
     }
-    xil_printf("========================================================\n\r");
 
-    free(test_MatrixA);
-    free(test_MatrixB);
-    free(test_MatrixC);
-    free(reconstructed_MatrixA);
-    free(reconstructed_MatrixB);
+    /* what real (float) data would cost extra on the CPU: float -> Q8.8 for A, B
+     * and Q8.8 -> float for C (not part of the PL check, measured once) */
+    for (int k = 0; k < NN; k++) { Af[k] = A[k] / 256.0f; Bf[k] = B[k] / 256.0f; }
+    XTime v0, v1, v2;
+    XTime_GetTime(&v0);
+    for (int k = 0; k < NN; k++) {
+        float a = Af[k] * 256.0f, b = Bf[k] * 256.0f;
+        int32_t qa = (int32_t)(a >= 0 ? a + 0.5f : a - 0.5f), qb = (int32_t)(b >= 0 ? b + 0.5f : b - 0.5f);
+        A[k] = (int16_t)(qa > QMAX ? QMAX : qa < QMIN ? QMIN : qa);
+        B[k] = (int16_t)(qb > QMAX ? QMAX : qb < QMIN ? QMIN : qb);
+    }
+    XTime_GetTime(&v1);
+    for (int k = 0; k < NN; k++) Cf[k] = C_ref[k] * (1.0f / 256.0f);
+    XTime_GetTime(&v2);
+    uint64_t conv_in = ticks_to_ns(v1 - v0), conv_out = ticks_to_ns(v2 - v1);
+    volatile float sink = Cf[NN - 1]; (void)sink;
 
+    /* keep a copy: before every timed run the CPU writes A and B again (not
+     * timed), so the flush always has dirty lines, like freshly produced data */
+    int16_t *A_src = (int16_t *)malloc(MAT_BYTES), *B_src = (int16_t *)malloc(MAT_BYTES);
+    if (!A_src || !B_src) { printf("FATAL: malloc failed\n"); cleanup_platform(); return XST_FAILURE; }
+    memcpy(A_src, A, MAT_BYTES); memcpy(B_src, B, MAT_BYTES);
+
+    stat_t st[PH_COUNT] = {{0}}, sp[3] = {{0}};
+    int tim_pass = 0;
+    for (int r = 1; r <= N_TIMING_RUNS; r++) {
+        run_info_t ri;
+        memcpy(A, A_src, MAT_BYTES); memcpy(B, B_src, MAT_BYTES);
+        int e = pl_run(r, &ri);
+        int ok = (e == 0);
+        printf("Run %2d: flush ", r);     print_us(ri.t_ns[PH_LOAD]);
+        printf("  compute ");             print_us(ri.t_ns[PH_COMPUTE]);
+        printf("%s", ri.polled == 1 ? " (GPIO)" : ri.polled == 2 ? " (n/a) " : "");
+        printf("  inval+read ");          print_us(ri.t_ns[PH_READBACK]);
+        printf("  total ");               print_us(ri.t_ns[PH_TOTAL]);
+        printf("  %s\n", ok ? "PASSED" : "FAILED");
+        printf("CSV,run,%d,%llu,%llu,%llu,%llu,%d,%d\n", r,
+               (unsigned long long)ri.t_ns[PH_LOAD], (unsigned long long)ri.t_ns[PH_COMPUTE],
+               (unsigned long long)ri.t_ns[PH_READBACK], (unsigned long long)ri.t_ns[PH_TOTAL],
+               e < 0 ? NN : e, ri.polled);
+        printf("CSV,burst,%d,%llu,%llu,%llu\n", r, (unsigned long long)ri.part_ns[0],
+               (unsigned long long)ri.part_ns[1], (unsigned long long)ri.part_ns[2]);
+        if (!ok) continue;
+        tim_pass++;
+        stat_add(&st[PH_LOAD], ri.t_ns[PH_LOAD]);
+        stat_add(&st[PH_READBACK], ri.t_ns[PH_READBACK]);
+        for (int p = 0; p < 3; p++) stat_add(&sp[p], ri.part_ns[p]);
+        if (ri.polled != 2) {
+            stat_add(&st[PH_COMPUTE], ri.t_ns[PH_COMPUTE]);
+            stat_add(&st[PH_TOTAL], ri.t_ns[PH_TOTAL]);
+        }
+    }
+
+    printf("\n--- Summary over passing runs (us) ---\n");
+    printf("%-36s%10s  %10s  %10s\n", "", "min", "avg", "max");
+    stat_print("Cache flush A+B (2 x 5 KB)",        &st[PH_LOAD]);
+    stat_print("PL compute (start -> done IRQ)",    &st[PH_COMPUTE]);
+    stat_print("Invalidate C + read C",             &st[PH_READBACK]);
+    stat_print("  of which invalidate (5 KB)",      &sp[1]);
+    stat_print("  of which read (2500 x 16 bit)",   &sp[2]);
+    stat_print("Accelerator end-to-end",            &st[PH_TOTAL]);
+    stat_print("CPU-only multiply (same Q8.8 data)", &cpu);
+    printf("%-36s", "CPU float -> Q8.8 (A and B)");  print_us(conv_in);  printf("\n");
+    printf("%-36s", "CPU Q8.8 -> float (C)");        print_us(conv_out); printf("\n");
+    printf("CSV,cpu,%llu,%llu\n", (unsigned long long)cpu_first, (unsigned long long)cpu.min);
+    printf("CSV,convert,%llu,%llu\n", (unsigned long long)conv_in, (unsigned long long)conv_out);
+    if (st[PH_COMPUTE].n > 0) {
+        uint64_t pl_avg = st[PH_COMPUTE].sum / (uint64_t)st[PH_COMPUTE].n;
+        uint64_t f10 = (10118600ULL + pl_avg / 2) / pl_avg;     /* 1011.86 us / avg, x10 */
+        printf("PL compute, average                 : "); print_us(pl_avg);
+        printf(" us   (simulation: 14.02 us at L = 20)\n");
+        printf("Simulated baseline PL time / this   : %llu.%llu x   (1011.86 us; compare with the\n",
+               (unsigned long long)(f10 / 10), (unsigned long long)(f10 % 10));
+        printf("                                      MEASURED baseline for the real factor)\n");
+    }
+
+    printf("\nValidation runs passed: %d of %d | HELLO matches the simulation: %s\n",
+           val_pass, n_val, sim_match == 1 ? "YES" : "NO");
+    printf("Timing runs passed    : %d of %d\n", tim_pass, N_TIMING_RUNS);
+    printf("CSV,summary,%d,%d,%d,%d\n", val_pass, n_val, tim_pass, N_TIMING_RUNS);
+    int all_ok = (val_pass == n_val) && (tim_pass == N_TIMING_RUNS) && (sim_match == 1);
+    printf("\n*** OVERALL: %s ***\n", all_ok ? "PASS" : "FAIL");
+
+    free(C_ref); free(Af); free(Bf); free(Cf); free(cpu_c); free(A_src); free(B_src);
     cleanup_platform();
-    return (failures == 0) ? XST_SUCCESS : XST_FAILURE;
+    return all_ok ? XST_SUCCESS : XST_FAILURE;
 }
