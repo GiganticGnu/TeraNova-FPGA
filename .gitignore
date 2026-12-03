@@ -19,6 +19,8 @@ NA/
 *.jou
 *.log
 *.str
+*.pb
+dfx_runtime.txt
 *.backup.*
 *.bak
 webtalk*
