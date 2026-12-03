@@ -23,7 +23,7 @@ port (
 end entity;
 
 architecture behav of RAM_INTERFACE_partselect_64ns_1600ns_11ns_64_1_1 is
-    signal concatenate : std_logic_vector (DATA1WIDTH-1 downto 0);    
+    constant concatenate : std_logic_vector (DATA1WIDTH-1 downto 0) := (others => '0');
     signal dout_tmp : std_logic_vector (DATA1WIDTH-1 downto 0);
 
 
@@ -31,13 +31,14 @@ architecture behav of RAM_INTERFACE_partselect_64ns_1600ns_11ns_64_1_1 is
 
 begin
 
-    concatenate <= (others => '0');
     process (din,sel) is
         variable din_tmp : std_logic_vector (DATAWIDTH+DATA1WIDTH-1 downto 0);
     begin
         din_tmp := concatenate & din;
         if to_integer(unsigned(sel)) >= din'low and to_integer(unsigned(sel)) <= din'high then
             dout_tmp <= din_tmp(to_integer(unsigned(sel))+DATA1WIDTH-1 downto to_integer(unsigned(sel)));
+        else
+            dout_tmp <= (others => '0');
         end if;
     end process;
 

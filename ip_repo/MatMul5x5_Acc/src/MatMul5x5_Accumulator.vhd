@@ -168,7 +168,7 @@ begin
       acc18 <= (others => '0'); acc19 <= (others => '0'); acc20 <= (others => '0');
       acc21 <= (others => '0'); acc22 <= (others => '0'); acc23 <= (others => '0');
       acc24 <= (others => '0');
-      
+
       hold_C0  <= (others => '0'); hold_C1  <= (others => '0'); hold_C2  <= (others => '0');
       hold_C3  <= (others => '0'); hold_C4  <= (others => '0'); hold_C5  <= (others => '0');
       hold_C6  <= (others => '0'); hold_C7  <= (others => '0'); hold_C8  <= (others => '0');
