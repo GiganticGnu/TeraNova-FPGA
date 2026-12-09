@@ -113,3 +113,11 @@ sim/build_ladder/
 
 # ---------- Python caches ----------
 __pycache__/
+
+# ---------- Board steps (branch teranova-steps) ----------
+# bitstreams, XSAs and reports of scripts/build_step.tcl
+build/
+sim/board_steps/build/
+sim/board_steps/vivado_check/out/
+sim/board_steps/vivado_check/data/
+sim/board_steps/app_host_test/harness*

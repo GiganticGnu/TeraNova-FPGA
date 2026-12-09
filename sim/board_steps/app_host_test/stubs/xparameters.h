@@ -1,0 +1,3 @@
+#include "xil_types.h"
+#define XPAR_AXI_GPIO_0_BASEADDR 0xB0000000U
+#define XPAR_SCUGIC_SINGLE_DEVICE_ID 0U

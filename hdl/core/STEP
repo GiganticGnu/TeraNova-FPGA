@@ -1,0 +1,2 @@
+4 burst-datapath
+Burst data path: the PL reads A/B and writes C in the PS DDR itself
