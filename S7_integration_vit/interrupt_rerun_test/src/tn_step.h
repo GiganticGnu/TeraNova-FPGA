@@ -3,5 +3,5 @@
  * of a step. The off-board test (sim/board_steps/app_host_test) passes
  * -DTN_STEP=n to build every step from one checkout. */
 #ifndef TN_STEP
-#define TN_STEP 4
+#define TN_STEP 5
 #endif
