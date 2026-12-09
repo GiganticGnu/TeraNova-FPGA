@@ -1,2 +1,2 @@
-7 writer-128
-Writer v4: 128-bit beats (two values per beat)
+8 parallel-load
+Partitioner v9: A and B loaded in parallel (port A and port B)

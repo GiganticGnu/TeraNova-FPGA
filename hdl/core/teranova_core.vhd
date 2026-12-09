@@ -1,11 +1,11 @@
 -- =============================================================================
--- hdl/core/teranova_core.vhd  --  since board step 4 (burst-datapath), branch teranova-steps
+-- hdl/core/teranova_core.vhd  --  since board step 8 (parallel-load), branch teranova-steps
 -- The board top: the ONE module reference teranova_core_0 in the block design.
--- Steps 4..7: 64-bit integer data path, C = A x B modulo 2^64.
+-- Step 8: 64-bit integer data path, C = A x B modulo 2^64.
 --   tn_partitioner --> 2 x tn_m2p --> tn_matmul --> tn_acc --> tn_writer
---   (reads A, then B,                                          (writes C on
---    both on m_axi_a)                                           m_axi_c)
--- m_axi_b is not used before step 8: it never issues a read.
+--   (A on m_axi_a and                                           (writes C on
+--    B on m_axi_b, in parallel)                                  m_axi_c)
+-- Since step 8 both read ports are used (parallel load).
 -- The entity (ports and interface attributes) is EXACTLY that of the rung-9
 -- top (hdl/rung9/teranova_core.vhd of branch teranova-final), so the block
 -- design is the same in every step; only the architecture differs.
@@ -145,7 +145,7 @@ architecture rtl of teranova_core is
 begin
   rst_n <= not rst;
 
-  -- partitioner: reads A and then B through port A (one AXI read master)
+  -- partitioner: reads A through port A and, at the same time, B through port B
   part : entity work.tn_partitioner
     port map (clk => clk, rst => rst, start => start,
               a_base => a_base, b_base => b_base,
@@ -155,18 +155,14 @@ begin
               m_axi_rd_ARCACHE => m_axi_a_ARCACHE, m_axi_rd_ARPROT => m_axi_a_ARPROT,
               m_axi_rd_RVALID => m_axi_a_RVALID, m_axi_rd_RREADY => m_axi_a_RREADY,
               m_axi_rd_RDATA => m_axi_a_RDATA, m_axi_rd_RLAST => m_axi_a_RLAST, m_axi_rd_RRESP => m_axi_a_RRESP,
+              m_axi_rd2_ARVALID => m_axi_b_ARVALID, m_axi_rd2_ARREADY => m_axi_b_ARREADY,
+              m_axi_rd2_ARADDR => m_axi_b_ARADDR, m_axi_rd2_ARLEN => m_axi_b_ARLEN,
+              m_axi_rd2_ARSIZE => m_axi_b_ARSIZE, m_axi_rd2_ARBURST => m_axi_b_ARBURST,
+              m_axi_rd2_ARCACHE => m_axi_b_ARCACHE, m_axi_rd2_ARPROT => m_axi_b_ARPROT,
+              m_axi_rd2_RVALID => m_axi_b_RVALID, m_axi_rd2_RREADY => m_axi_b_RREADY,
+              m_axi_rd2_RDATA => m_axi_b_RDATA, m_axi_rd2_RLAST => m_axi_b_RLAST, m_axi_rd2_RRESP => m_axi_b_RRESP,
               data_out_A => outA, data_out_B => outB,
               valid => p_valid, ready => p_ready);
-
-  -- port B is not used before step 8 (parallel load): it never issues a read
-  m_axi_b_ARVALID <= '0';
-  m_axi_b_ARADDR  <= (others => '0');
-  m_axi_b_ARLEN   <= (others => '0');
-  m_axi_b_ARSIZE  <= "100";
-  m_axi_b_ARBURST <= "01";
-  m_axi_b_ARCACHE <= "0011";
-  m_axi_b_ARPROT  <= "000";
-  m_axi_b_RREADY  <= '1';
 
   m2pA : entity work.tn_m2p port map (M_in => outA,
     Out0 => A(0), Out1 => A(1), Out2 => A(2), Out3 => A(3), Out4 => A(4), Out5 => A(5), Out6 => A(6), Out7 => A(7), Out8 => A(8),
