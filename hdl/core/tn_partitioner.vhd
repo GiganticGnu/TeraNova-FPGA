@@ -1,32 +1,25 @@
 -- =============================================================================
--- hdl/core/tn_partitioner.vhd  --  since board step 4 (burst-datapath), branch teranova-steps
--- Partitioner v7 (ladder rung 4, sim/variants/matrix_partitioner_B_v7.vhd),
--- board revision without division (see below).
+-- hdl/core/tn_partitioner.vhd  --  since board step 6 (pipelined-compute), branch teranova-steps
+-- Partitioner v8 (ladder rung 6, sim/steps/6_pipelined_compute/), board
+-- revision without division (see below).
 -- Board copy: the entity names are tn_* here; everything below this header
 -- is the source named above.
 -- =============================================================================
 -- =============================================================================
--- matrix_partitioner_B  --  variant v7 (ladder step 4_burst_datapath, 30 Oct 2026)
+-- matrix_partitioner_B  --  variant v8 (ladder step 6_pipelined_compute, 2 Dec 2026)
 --
--- Burst data path: A and B are read from PS DDR by this block itself, through
--- an AXI4 read master (for an S_AXI_HP port of the Zynq UltraScale+ PS),
--- instead of being written into BRAMs by the CPU one value at a time
--- (finding F1). Everything after loading is identical to v6.
+-- Same as v7 (burst load of A and B through one AXI4 read master), but the
+-- COMPUTE side now hands out a block pair EVERY clock cycle instead of every
+-- 4 cycles (RD -> CAP -> OUTPUT -> handshake in v6/v7):
 --
---   LOAD    : reads A (2500 x 64 bit) from a_base and then B from b_base in
---             INCR bursts of 128-bit beats (2 elements per beat), at most 256
---             beats per burst and never across a 4 KB boundary, with up to
---             MAX_OUT reads in flight. The two elements of a beat are
---             neighbours in a row, so they always go to two DIFFERENT banks
---             and are written in the same cycle:
---               bank = (r mod 5)*5 + (c mod 5), addr = (r / 5)*10 + (c / 5)
---   COMPUTE : as v6: block A(i,p) and B(p,j) from all 25 banks in one cycle,
---             offered on data_out_A/B with valid/ready, p fastest.
+--   stage 0  block counters (i, j, p; p fastest) -> bank read addresses
+--   stage 1  the 25 banks of A and of B are read (registered read)
+--   stage 2  output registers data_out_A / data_out_B + valid
 --
--- Interface change compared with rev4..v6: the four BRAM ports are replaced by
--- the AXI4 read master m_axi_rd_* and the byte addresses a_base / b_base
--- (16-byte aligned; 4 KB aligned gives the fewest bursts). data_out_A/B,
--- valid/ready, start, clk and rst are unchanged.
+-- The three stages move together on one enable, en = not (valid and not ready),
+-- so the whole pipeline simply freezes while the multiplier is not ready.
+-- The bank reads are gated by the same enable, so a frozen pipeline never
+-- loses a value. Ports, generics and block order are unchanged from v7.
 --
 -- Board revision (9 Dec 2026, branch teranova-steps): no division or modulo of
 -- signals. Vivado 2025.1.1 synthesised 'integer / 5' wrongly in partitioner v6
@@ -85,7 +78,7 @@ architecture rtl of tn_partitioner is
   constant BEATS  : integer := N * N / 2;    -- 1250 beats per matrix
   constant TOTAL  : integer := 2 * BEATS;    -- 2500 beats for A and B
 
-  type state_t is (IDLE, LOAD, RD, CAP, OUTPUT);
+  type state_t is (IDLE, LOAD, COMPUTE);
   signal state : state_t := IDLE;
 
   -- ---------------- AR (address) side ----------------------------------------
@@ -123,6 +116,12 @@ architecture rtl of tn_partitioner is
   signal outA_reg  : std_logic_vector((NBANK*WORD_WIDTH)-1 downto 0) := (others => '0');
   signal outB_reg  : std_logic_vector((NBANK*WORD_WIDTH)-1 downto 0) := (others => '0');
   signal valid_reg : std_logic := '0';
+  -- streaming compute pipeline
+  signal en        : std_logic;                          -- the whole pipeline moves
+  signal rd_en     : std_logic;                          -- bank reads move with it
+  signal iss_on    : std_logic := '0';                   -- still block pairs to issue
+  signal v1, v2    : std_logic := '0';                   -- address issued / bank data valid
+  signal n_out     : integer range 0 to DEPTH*NB := 0;   -- block pairs handed out
 
   signal start_d, start_pulse : std_logic := '0';
   signal rready_i : std_logic;
@@ -136,11 +135,10 @@ architecture rtl of tn_partitioner is
     return v;
   end function;
 
-  -- beats from addr to the next 4 KB boundary (16-byte beats; addr is 16-byte
-  -- aligned, so this equals (4096 - addr mod 4096) / 16 without a division)
+  -- beats from addr to the next 4 KB boundary (16-byte beats)
   function to_4k(a : unsigned(63 downto 0)) return integer is
   begin
-    return 256 - to_integer(a(11 downto 4));
+    return 256 - to_integer(a(11 downto 4));   -- a is 16-byte aligned: no division
   end function;
 
 begin
@@ -153,6 +151,9 @@ begin
   m_axi_rd_ARPROT  <= "000";
   rready_i <= '1' when state = LOAD else '0';
   m_axi_rd_RREADY  <= rready_i;
+
+  en    <= '1' when valid_reg = '0' or ready = '1' else '0';
+  rd_en <= '1' when state = COMPUTE and en = '1' else '0';
 
   data_out_A <= outA_reg;
   data_out_B <= outB_reg;
@@ -177,8 +178,10 @@ begin
         if w_valid = '1' and w_bank1 = k then we := true; wa := w_addr1; wd := w_data1; end if;
         if we and w_isB = '0' then memA(wa) <= wd; end if;
         if we and w_isB = '1' then memB(wa) <= wd; end if;
-        rdA(k) <= memA(raddrA);
-        rdB(k) <= memB(raddrB);
+        if rd_en = '1' then
+          rdA(k) <= memA(raddrA);
+          rdB(k) <= memB(raddrB);
+        end if;
       end if;
     end process;
   end generate;
@@ -203,6 +206,7 @@ begin
         rr_m <= 0; rr_d <= 0; rc_m <= 0; rc_d <= 0;
         i_blk <= 0; j_blk <= 0; p_blk <= 0;
         start_d <= '0'; start_pulse <= '0';
+        iss_on <= '0'; v1 <= '0'; v2 <= '0'; n_out <= 0;
       else
         start_pulse <= start and (not start_d);
         start_d     <= start;
@@ -285,42 +289,53 @@ begin
             -- ---- the last beat is written at this edge: start computing
             if w_valid = '1' and w_last = '1' then
               i_blk <= 0; j_blk <= 0; p_blk <= 0;
-              state <= RD;
+              iss_on <= '1'; v1 <= '0'; v2 <= '0'; n_out <= 0;
+              state <= COMPUTE;
             end if;
 
-          when RD =>
-            raddrA <= i_blk * NB + p_blk;
-            raddrB <= p_blk * NB + j_blk;
-            state <= CAP;
-
-          when CAP =>
-            state <= OUTPUT;
-
-          when OUTPUT =>
-            if valid_reg = '0' then
-              outA_reg  <= pack_block(rdA);
-              outB_reg  <= pack_block(rdB);
-              valid_reg <= '1';
-            elsif ready = '1' then
-              valid_reg <= '0';
-              last_block := (i_blk = NB-1) and (j_blk = NB-1) and (p_blk = NB-1);
-              if last_block then
-                state <= IDLE;
-              else
-                ni := i_blk; nj := j_blk; np := p_blk;
-                if p_blk < NB-1 then
-                  np := p_blk + 1;
+          when COMPUTE =>
+            if en = '1' then
+              -- stage 2: output register (data read from the banks one edge ago)
+              valid_reg <= v2;
+              if v2 = '1' then
+                outA_reg <= pack_block(rdA);
+                outB_reg <= pack_block(rdB);
+              end if;
+              -- stage 1: the banks are read at this edge (rd_en = en)
+              v2 <= v1;
+              -- stage 0: next block pair address
+              if iss_on = '1' then
+                raddrA <= i_blk * NB + p_blk;
+                raddrB <= p_blk * NB + j_blk;
+                v1 <= '1';
+                last_block := (i_blk = NB-1) and (j_blk = NB-1) and (p_blk = NB-1);
+                if last_block then
+                  iss_on <= '0';
                 else
-                  np := 0;
-                  if j_blk < NB-1 then
-                    nj := j_blk + 1;
+                  ni := i_blk; nj := j_blk; np := p_blk;
+                  if p_blk < NB-1 then
+                    np := p_blk + 1;
                   else
-                    nj := 0;
-                    if i_blk < NB-1 then ni := i_blk + 1; else ni := 0; end if;
+                    np := 0;
+                    if j_blk < NB-1 then
+                      nj := j_blk + 1;
+                    else
+                      nj := 0;
+                      if i_blk < NB-1 then ni := i_blk + 1; else ni := 0; end if;
+                    end if;
                   end if;
+                  i_blk <= ni; j_blk <= nj; p_blk <= np;
                 end if;
-                i_blk <= ni; j_blk <= nj; p_blk <= np;
-                state <= RD;
+              else
+                v1 <= '0';
+              end if;
+            end if;
+            -- count handed-out pairs; after the last one the run is over
+            if valid_reg = '1' and ready = '1' then
+              if n_out = DEPTH * NB - 1 then
+                state <= IDLE; v1 <= '0'; v2 <= '0'; valid_reg <= '0'; n_out <= 0;
+              else
+                n_out <= n_out + 1;
               end if;
             end if;
         end case;

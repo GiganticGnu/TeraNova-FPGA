@@ -1,2 +1,2 @@
-5 writer-no-wait
-Writer v3: no wait per tile (write responses are only counted)
+6 pipelined-compute
+Pipelined compute: a block pair every clock cycle
