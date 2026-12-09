@@ -1,16 +1,15 @@
 -- =============================================================================
--- hdl/core/teranova_core.vhd  --  since board step 8 (parallel-load), branch teranova-steps
+-- hdl/core/teranova_core.vhd  --  since board step 9 (fixed-point), branch teranova-steps
 -- The board top: the ONE module reference teranova_core_0 in the block design.
--- Step 8: 64-bit integer data path, C = A x B modulo 2^64.
+-- Step 9: the complete rung-9 data path, signed Q8.8 fixed point
+-- (= hdl/rung9/teranova_core.vhd of branch teranova-final, with the tn_* names
+-- of this branch):
 --   tn_partitioner --> 2 x tn_m2p --> tn_matmul --> tn_acc --> tn_writer
---   (A on m_axi_a and                                           (writes C on
---    B on m_axi_b, in parallel)                                  m_axi_c)
--- Since step 8 both read ports are used (parallel load).
--- The entity (ports and interface attributes) is EXACTLY that of the rung-9
--- top (hdl/rung9/teranova_core.vhd of branch teranova-final), so the block
--- design is the same in every step; only the architecture differs.
--- A, B, C: 2500 x 64-bit values, row major, at a_base / b_base / c_base
--- (16-byte aligned). start: a pulse. done: rises after the last write response.
+--   (A on m_axi_a,                   (125 products,  (round +    (C on m_axi_c)
+--    B on m_axi_b)                    a pair/cycle)   saturate)
+-- A, B, C: 2500 x int16 Q8.8 (value = raw / 256), row major, 8 values per beat.
+-- overflow: sticky, 1 once a value of C was saturated since reset.
+-- The entity is the same as in steps 4..8, so the block design does not change.
 -- Plain VHDL-93: Vivado does not accept VHDL-2008 as a module-reference top.
 -- Board copy: the entity names are tn_* here; everything below this header
 -- is the source named above.
@@ -135,18 +134,24 @@ entity teranova_core is
 end entity;
 
 architecture rtl of teranova_core is
-  type v64_arr is array (0 to 24) of std_logic_vector(63 downto 0);
-  signal outA, outB : std_logic_vector(1599 downto 0);
+  constant DATA_W : integer := 16;   -- Q8.8
+  constant FRAC   : integer := 8;
+  constant ACC_W  : integer := 48;
+
+  type vd_arr is array (0 to 24) of std_logic_vector(DATA_W-1 downto 0);
+  type va_arr is array (0 to 24) of std_logic_vector(ACC_W-1 downto 0);
+  signal outA, outB : std_logic_vector(25*DATA_W-1 downto 0);
   signal p_valid, p_ready : std_logic;
-  signal A, Bm, M, C : v64_arr;
-  signal m_valid, m_ready, c_valid, c_ready : std_logic;
-  signal dout : std_logic_vector(1599 downto 0);
+  signal A, Bm, C : vd_arr;
+  signal M : va_arr;
+  signal m_valid, m_ready, c_valid, c_ready, ovf : std_logic;
+  signal dout : std_logic_vector(25*DATA_W-1 downto 0);
   signal rst_n : std_logic;
 begin
   rst_n <= not rst;
 
-  -- partitioner: reads A through port A and, at the same time, B through port B
   part : entity work.tn_partitioner
+    generic map (WORD_WIDTH => DATA_W)
     port map (clk => clk, rst => rst, start => start,
               a_base => a_base, b_base => b_base,
               m_axi_rd_ARVALID => m_axi_a_ARVALID, m_axi_rd_ARREADY => m_axi_a_ARREADY,
@@ -163,17 +168,17 @@ begin
               m_axi_rd2_RDATA => m_axi_b_RDATA, m_axi_rd2_RLAST => m_axi_b_RLAST, m_axi_rd2_RRESP => m_axi_b_RRESP,
               data_out_A => outA, data_out_B => outB,
               valid => p_valid, ready => p_ready);
-
-  m2pA : entity work.tn_m2p port map (M_in => outA,
+  m2pA : entity work.tn_m2p generic map (W => DATA_W) port map (M_in => outA,
     Out0 => A(0), Out1 => A(1), Out2 => A(2), Out3 => A(3), Out4 => A(4), Out5 => A(5), Out6 => A(6), Out7 => A(7), Out8 => A(8),
     Out9 => A(9), Out10 => A(10), Out11 => A(11), Out12 => A(12), Out13 => A(13), Out14 => A(14), Out15 => A(15), Out16 => A(16), Out17 => A(17),
     Out18 => A(18), Out19 => A(19), Out20 => A(20), Out21 => A(21), Out22 => A(22), Out23 => A(23), Out24 => A(24));
-  m2pB : entity work.tn_m2p port map (M_in => outB,
+  m2pB : entity work.tn_m2p generic map (W => DATA_W) port map (M_in => outB,
     Out0 => Bm(0), Out1 => Bm(1), Out2 => Bm(2), Out3 => Bm(3), Out4 => Bm(4), Out5 => Bm(5), Out6 => Bm(6), Out7 => Bm(7), Out8 => Bm(8),
     Out9 => Bm(9), Out10 => Bm(10), Out11 => Bm(11), Out12 => Bm(12), Out13 => Bm(13), Out14 => Bm(14), Out15 => Bm(15), Out16 => Bm(16), Out17 => Bm(17),
     Out18 => Bm(18), Out19 => Bm(19), Out20 => Bm(20), Out21 => Bm(21), Out22 => Bm(22), Out23 => Bm(23), Out24 => Bm(24));
 
   mm : entity work.tn_matmul
+    generic map (DATA_W => DATA_W, FRAC => FRAC, ACC_W => ACC_W)
     port map (clk => clk, rst => rst,
     A0 => A(0), A1 => A(1), A2 => A(2), A3 => A(3), A4 => A(4), A5 => A(5), A6 => A(6), A7 => A(7), A8 => A(8), A9 => A(9), A10 => A(10), A11 => A(11), A12 => A(12),
     A13 => A(13), A14 => A(14), A15 => A(15), A16 => A(16), A17 => A(17), A18 => A(18), A19 => A(19), A20 => A(20), A21 => A(21), A22 => A(22), A23 => A(23), A24 => A(24),
@@ -185,23 +190,22 @@ begin
     C_valid => m_valid, C_ready => m_ready);
 
   acc : entity work.tn_acc
-    generic map (NUM_ACCUMULATIONS => 10)
+    generic map (NUM_ACCUMULATIONS => 10, DATA_W => DATA_W, FRAC => FRAC, ACC_W => ACC_W)
     port map (clk => clk, rst => rst,
     A0 => M(0), A1 => M(1), A2 => M(2), A3 => M(3), A4 => M(4), A5 => M(5), A6 => M(6), A7 => M(7), A8 => M(8), A9 => M(9), A10 => M(10), A11 => M(11), A12 => M(12),
     A13 => M(13), A14 => M(14), A15 => M(15), A16 => M(16), A17 => M(17), A18 => M(18), A19 => M(19), A20 => M(20), A21 => M(21), A22 => M(22), A23 => M(23), A24 => M(24),
     valid => m_valid, ready => m_ready,
     C0 => C(0), C1 => C(1), C2 => C(2), C3 => C(3), C4 => C(4), C5 => C(5), C6 => C(6), C7 => C(7), C8 => C(8), C9 => C(9), C10 => C(10), C11 => C(11), C12 => C(12),
     C13 => C(13), C14 => C(14), C15 => C(15), C16 => C(16), C17 => C(17), C18 => C(18), C19 => C(19), C20 => C(20), C21 => C(21), C22 => C(22), C23 => C(23), C24 => C(24),
-    C_valid => c_valid, C_ready => c_ready);
+    C_valid => c_valid, C_ready => c_ready, overflow => ovf);
 
-  -- value e of the finished block in bits 64e+63 .. 64e (as the ilconcat did)
+  -- value e of the finished block in bits 16e+15 .. 16e (as the ilconcat did)
   gen_cat : for e in 0 to 24 generate
-    dout(64*e+63 downto 64*e) <= C(e);
+    dout(DATA_W*e+DATA_W-1 downto DATA_W*e) <= C(e);
   end generate;
 
-  -- writer: C into the PS DDR through port C (128 bit)
   wr : entity work.tn_writer
-    generic map (C_M_AXI_GMEM_DATA_WIDTH => 128)
+    generic map (C_M_AXI_GMEM_DATA_WIDTH => 128, DATA_W => DATA_W)
     port map (ap_clk => clk, ap_rst_n => rst_n,
       m_axi_gmem_AWVALID => m_axi_c_AWVALID, m_axi_gmem_AWREADY => m_axi_c_AWREADY,
       m_axi_gmem_AWADDR => m_axi_c_AWADDR, m_axi_gmem_AWID => open,
@@ -225,7 +229,7 @@ begin
       data_dout => dout, data_empty_n => c_valid, data_read => c_ready,
       done => done);
 
-  overflow        <= '0';            -- integer steps: C wraps modulo 2^64, no saturation
+  overflow        <= ovf;
   dbg_pair_valid  <= p_valid;
   dbg_pair_ready  <= p_ready;
   dbg_block_valid <= c_valid;

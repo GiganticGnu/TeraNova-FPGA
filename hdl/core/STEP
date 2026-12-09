@@ -1,2 +1,2 @@
-8 parallel-load
-Partitioner v9: A and B loaded in parallel (port A and port B)
+9 fixed-point
+Fixed point Q8.8: 16-bit values, eight per beat
