@@ -1,2 +1,2 @@
-6 pipelined-compute
-Pipelined compute: a block pair every clock cycle
+7 writer-128
+Writer v4: 128-bit beats (two values per beat)
