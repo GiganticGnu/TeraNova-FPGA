@@ -1,0 +1,1 @@
+/home/claude/w/sim/build_ladder/6_pipelined_compute [["hello", 5, 0, 5333, 0, 0, true], ["hello", 200, 0, 9401, 0, 0, true], ["hello", 20, 3, 6613, 0, 0, true], ["random", 100, 3, 6773, 0, 0, true], ["random", 20, 2, 7764, 0, 0, true]]
