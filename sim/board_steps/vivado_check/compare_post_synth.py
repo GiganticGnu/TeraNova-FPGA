@@ -89,7 +89,10 @@ def main(out):
             else int(os.path.basename(d).split('-')[1])
         n += 1
         si = synth_info(d)
-        cases = sorted(glob.glob(os.path.join(d, 'xsim', 'c_*.hex')))
+        # only the saved cases c_<data>_<L>_<stall>_<runs>.hex (not c_out.hex, the
+        # testbench's working file)
+        cases = sorted(c for c in glob.glob(os.path.join(d, 'xsim', 'c_*.hex'))
+                       if re.match(r'c_\w+?_\d+_\d+_\d+\.hex$', os.path.basename(c)))
         res = [check_case(c, step) for c in cases]
         synth_ok = (os.path.exists(os.path.join(d, 'teranova_core_funcsim.vhd')) and si['synth_8_5863'] == 0
                     and si['latches'] == 0 and si['errors'] == 0)
