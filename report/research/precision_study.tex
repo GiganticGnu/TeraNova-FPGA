@@ -1,0 +1,215 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\definecolor{cq8}{HTML}{E07A5F}\definecolor{cq16}{HTML}{2E86AB}\definecolor{cq32}{HTML}{3D9970}\definecolor{cf32}{HTML}{8E44AD}
+\pgfplotsset{fxstyle/.style={width=0.64\textwidth, height=5.4cm, grid=major, grid style={black!10},
+  tick label style={font=\small}, label style={font=\small}, legend style={font=\footnotesize, draw=none, at={(1.03,0.5)}, anchor=west, cells={anchor=west}},
+  every axis plot/.append style={thick, mark size=1.8pt}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small TeraNova -- FPGA Acceleration}
+\rhead{\small Research note -- K.~Janssen (4994817)}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries Number format and tile size}\\[4pt]
+{\large A precision study for the matrix multiplier}\\[8pt]
+Kai Janssen (4994817) \quad--\quad 17 December 2026\\[2pt]
+{\small Research only: nothing in the design was changed.}
+\end{center}
+
+\section*{Summary}
+The tutor asked how precise the fixed-point result is compared with the integer design, whether formats other than Q8.8 should be tested (Q16.16, Q32.32), whether an error builds up somewhere, and whether a tile size other than $5\times5$ would be better. A bit-exact software model of the accelerator was used to answer these questions with synthetic data, because real TeraNova matrices were not available.
+\begin{itemize}[noitemsep]
+  \item \textbf{The integer design is not more precise; it is Q64.0.} For data between $-1$ and $1$ it rounds every input to $-1$, $0$ or $1$, and the result is 83\,\% wrong.
+  \item \textbf{Every fixed-point format only works for a certain range of values.} Q8.8 works well only for values around $\pm1$ (0.27\,\% error), Q16.16 from about $\pm0.1$ to $\pm10$, and Q32.32 for everything tested.
+  \item \textbf{Where the binary point sits matters as much as the width.} For inputs in $[-1, 1)$, Q1.15 inputs with a Q5.11 result are \textbf{45$\times$ more precise than Q8.8 at the same 16 bits}, with the same hardware cost.
+  \item \textbf{No error builds up inside one multiplication}, because the accumulator adds exactly and rounds once. Across \emph{chained} multiplications the error grows by about $\sqrt{k}$, as it does for float32.
+  \item \textbf{The tile size does not change the result}, as long as the accumulator stays exact. It only changes speed and the number of DSPs.
+\end{itemize}
+\textbf{Recommendation:} choose the format only once the value range of the real TeraNova data and the required accuracy are known. Section~\ref{sec:rec} lists the steps.
+
+\section{Method}
+\begin{itemize}[noitemsep]
+  \item \textbf{Model.} \code{scripts/fxmodel.py} generalises the rung-9 model in \code{sim/run\_rtl\_fx.py} to any signed Q$m$.$f$ format, with separate input and output formats. Inputs are rounded to the nearest step and saturated; every product and sum is exact (Python integers, so Q32.32 is exact as well); the result gets half a step added, is shifted and saturated, exactly as in the accumulator of rung~9.
+  \item \textbf{Validation.} For Q8.8 the model gives the same 2\,500 result bits as \code{run\_rtl\_fx.py} and the same accuracy that the RTL ladder recorded: 6.41 steps maximum and 1.70 steps RMS error (\code{scripts/validate.py}).
+  \item \textbf{Reference and metric.} The reference is the float64 product of the original real-valued inputs. The main metric is the relative error $\lVert C_q - C\rVert / \lVert C\rVert$ over the whole matrix; maximum and RMS errors are also given in steps (LSB) of the output format.
+  \item \textbf{Data.} Uniform random values, $50\times50$ unless stated otherwise. ``Rung-9 data'' is the \code{random} set of the ladder (uniform in $[-1, 1)$, largest result 10.2).
+\end{itemize}
+
+\section{Results}
+\subsection{Precision against the size of the values}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[fxstyle, xlabel={range of the input values: uniform in $\pm s$, $s$}, ylabel={relative error of $C$}, ymin=1e-14, ymax=3]
+\addplot[cq8, mark=*] coordinates {(0.001,1) (0.01,1) (0.1,0.0534) (1,0.00289) (10,0.63) (100,0.996) (1000,1)};
+\addplot[cq16, mark=square*] coordinates {(0.001,0.998) (0.01,0.0183) (0.1,0.000214) (1,1.13e-05) (10,1.07e-06) (100,0.242) (1000,0.989)};
+\addplot[cq32, mark=triangle*] coordinates {(0.001,2.95e-05) (0.01,2.84e-07) (0.1,3.23e-09) (1,1.72e-10) (10,1.63e-11) (100,1.65e-12) (1000,1.71e-13)};
+\addplot[black!50, mark=x] coordinates {(0.001,1) (0.01,1) (0.1,1) (1,0.881) (10,0.0707) (100,0.00721) (1000,0.000696)};
+\addplot[cf32, dashed] coordinates {(0.001,1.34e-07) (0.01,1.27e-07) (0.1,1.3e-07) (1,1.34e-07) (10,1.32e-07) (100,1.23e-07) (1000,1.25e-07)};
+\legend{Q8.8 (16 bit), Q16.16 (32 bit), Q32.32 (64 bit), 64-bit integer (rungs 0--8), float32 on the CPU}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Relative error of one $50\times50$ multiplication against the size of the input values. Each fixed-point format has a window: values that are too small vanish in the rounding, values that are too large saturate. Floating point keeps the same relative error at every size.}
+\label{fig:range}
+\end{figure}
+
+\subsection{The formats on the rung-9 data}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \textbf{Q8.8} & \textbf{Q16.16} & \textbf{Q32.32} & \textbf{64-bit integer} & \textbf{float32 (CPU)} \\
+\midrule
+Bits per value & 16 & 32 & 64 & 64 & 32 \\
+Range & $\pm128$ & $\pm32\,768$ & $\pm2.1\cdot10^{9}$ & $\pm9.2\cdot10^{18}$ & $\pm3.4\cdot10^{38}$ \\
+Step & 0.0039 & $1.5\cdot10^{-5}$ & $2.3\cdot10^{-10}$ & 1 & relative $6\cdot10^{-8}$ \\
+Relative error of $C$ & $2.7\cdot10^{-3}$ & $1.1\cdot10^{-5}$ & $1.7\cdot10^{-10}$ & 0.83 & $1.2\cdot10^{-7}$ \\
+Largest error & 0.025 & $1.0\cdot10^{-4}$ & $1.5\cdot10^{-9}$ & 7.2 & $1.7\cdot10^{-6}$ \\
+\bottomrule
+\end{tabular}
+\caption{One multiplication of the rung-9 data. In steps of each format the error is the same for all three fixed-point formats (about 6.5 steps maximum, 1.7 RMS): it is set by rounding the inputs, not by the accelerator.}
+\label{tab:formats}
+\end{table}
+
+\subsection{Same 16 bits, better placed binary point}
+Q8.8 spends 8 bits on the integer part, but inputs between $-1$ and $1$ need only the sign bit. The result needs more integer bits than the inputs (here $|C| \le 10.2$, so 5 bits for $\pm16$). Because the accumulator is exact, input and output may have \emph{different} formats; in hardware that is only a different shift at the end.
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{16-bit inputs / 16-bit result} & \textbf{Relative error} & \textbf{RMS error} & \textbf{vs Q8.8} \\
+\midrule
+Q8.8 / Q8.8 (rung 9) & $2.7\cdot10^{-3}$ & $6.7\cdot10^{-3}$ & 1$\times$ \\
+Q2.14 / Q5.11 & $7.1\cdot10^{-5}$ & $1.7\cdot10^{-4}$ & 39$\times$ better \\
+Q1.15 / Q6.10 & $1.2\cdot10^{-4}$ & $2.9\cdot10^{-4}$ & 23$\times$ better \\
+\textbf{Q1.15 / Q5.11} & $\mathbf{6.1\cdot10^{-5}}$ & $\mathbf{1.5\cdot10^{-4}}$ & \textbf{45$\times$ better} \\
+\bottomrule
+\end{tabular}
+\caption{Rung-9 data with other 16-bit splits. Same multipliers, same 1\,402 cycles, same DSP count. The catch: the CPU must scale the data into $[-1, 1)$ first, and the result range must still fit.}
+\end{table}
+
+\subsection{Does an error build up?}
+\textbf{Inside one multiplication: no extra build-up.} Each result is a sum of $N$ products. The accumulator adds them exactly and rounds once, so the additions add no error. The rounding errors of the \emph{inputs} do add up over the $N$ terms, growing with $\sqrt{N}$. The results grow at the same rate, so the relative error stays the same (Table~\ref{tab:size}). Larger matrices mainly need more integer bits in the result.
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+\textbf{$N$} & \textbf{Largest $|C|$} & \textbf{Q8.8 RMS error (steps)} & \textbf{Q8.8 largest error (steps)} & \textbf{Q8.8 relative error} \\
+\midrule
+10 & 2.9 & 0.72 & 2.2 & $2.8\cdot10^{-3}$ \\
+25 & 4.8 & 1.26 & 3.9 & $3.1\cdot10^{-3}$ \\
+50 & 8.7 & 1.69 & 6.9 & $2.8\cdot10^{-3}$ \\
+100 & 13.2 & 2.35 & 9.7 & $2.7\cdot10^{-3}$ \\
+200 & 21.7 & 3.33 & 14.4 & $2.8\cdot10^{-3}$ \\
+\bottomrule
+\end{tabular}
+\caption{Matrix size $N$ (inputs uniform in $\pm1$). Q16.16 and Q32.32 show the same numbers of steps.}
+\label{tab:size}
+\end{table}
+
+\textbf{Across chained multiplications: yes.} If the TeraNova loop feeds a result into the next multiplication, every step adds rounding error. The test chain $X_k = X_{k-1}\cdot M$ uses an orthogonal $M$, so the values keep the same size. Figure~\ref{fig:chain} shows that the error grows by 10--14$\times$ over 100 steps (about $\sqrt{k}$) for \emph{every} format, float32 included: fixed point does not build up error faster, it starts higher. Q8.8 reaches 10\,\% after 100 steps; Q16.16 stays below 0.05\,\%.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{loglogaxis}[fxstyle, height=4.8cm, xlabel={number of chained multiplications $k$ ($X_k = X_{k-1}\cdot M$)}, ylabel={relative error of $X_k$}]
+\addplot[cq8, mark=*] coordinates {(1,0.00841) (2,0.0116) (5,0.0185) (10,0.0262) (20,0.038) (50,0.0604) (100,0.106)};
+\addplot[cq16, mark=square*] coordinates {(1,3.24e-05) (2,4.65e-05) (5,7.37e-05) (10,0.000102) (20,0.000145) (50,0.000249) (100,0.00046)};
+\addplot[cq32, mark=triangle*] coordinates {(1,5.05e-10) (2,7.02e-10) (5,1.09e-09) (10,1.49e-09) (20,2.1e-09) (50,3.39e-09) (100,5.94e-09)};
+\addplot[cf32, dashed] coordinates {(1,1.23e-07) (2,1.74e-07) (5,2.81e-07) (10,3.97e-07) (20,5.64e-07) (50,8.95e-07) (100,1.29e-06)};
+\legend{Q8.8, Q16.16, Q32.32, float32}
+\end{loglogaxis}
+\end{tikzpicture}
+\caption{Error after $k$ chained multiplications, each result rounded to the format and fed into the next.}
+\label{fig:chain}
+\end{figure}
+
+\subsection{Tile size}
+\textbf{Precision.} With exact accumulation, every tile size gives \emph{the same bits}: 1.70 steps RMS for tiles of 1, 2, 5, 10, 25 and 50. It would matter only if every tile's partial sum were rounded before it is added:
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Tile size & $1\times1$ & $2\times2$ & $5\times5$ & $10\times10$ & $25\times25$ & $50\times50$ \\
+\midrule
+Rounded partial sums per result & 50 & 25 & 10 & 5 & 2 & 1 \\
+RMS error, rounding per tile (steps) & 2.67 & 2.25 & 1.88 & 1.79 & 1.73 & 1.70 \\
+RMS error, exact accumulator (design) & 1.70 & 1.70 & 1.70 & 1.70 & 1.70 & 1.70 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Speed and cost} (50$\times$50, 16-bit, one tile pair per cycle). Estimates are scaled from the simulated rungs 8 and 9; the ZCU102's \code{xczu9eg} has 2\,520 DSPs.
+\begin{center}\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Tile & Tile pairs & Multipliers (DSPs) & PL cycles & Note \\
+\midrule
+$2\times2$ & 15\,625 & 8 & $\approx$16\,000 & small but 11$\times$ slower \\
+$\mathbf{5\times5}$ \textbf{(now)} & 1\,000 & 125 & 1\,402 & simulated \\
+$10\times10$ & 125 & 1\,000 & $\approx$700 & loading and writing become the limit \\
+$25\times25$ & 8 & 15\,625 & -- & does not fit \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Cost of a wider format}
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & \textbf{Q8.8} & \textbf{Q16.16} & \textbf{Q32.32} \\
+\midrule
+Values per 128-bit beat & 8 & 4 & 2 \\
+Read beats per matrix & 313 & 625 & 1\,250 \\
+PL cycles & 1\,402 (simulated) & $\approx$1\,800 (estimate) & $\approx$2\,700 (as rung 8) \\
+DSPs for 125 multipliers & 127 (synthesised) & $\approx$500 (estimate) & 1\,250 (synthesised, steps 4--8) \\
+Exact accumulator width & 38 bit & 70 bit & 134 bit \\
+\bottomrule
+\end{tabular}
+\end{center}
+Only the 16-bit case fits the 48-bit accumulator inside the DSP slice. Changing the width is more than a generic: the partitioner's bank layout and the writer are built around eight values per beat.
+
+\section{Conclusion and recommendation}\label{sec:rec}
+The 16-bit format was chosen without real data, so it shows what the accelerator \emph{can} do, not yet what TeraNova can use. A format that does not match the real value range is either too coarse or saturates. This study was therefore not applied to the design. Recommended steps for the next group:
+\begin{enumerate}[noitemsep]
+  \item \textbf{Get real data from TeraNova}: example matrices or their value range, whether they are real or complex, the matrix sizes, whether results are fed into later multiplications, and the accuracy needed in the final answer (the structure dimensions in nm).
+  \item \textbf{Run the format sweep on that data} with \code{scripts/}: 16, 24, 32 and 64 bits, with the binary point placed for the data and separate input and output formats; float32 as the benchmark.
+  \item \textbf{Repeat the chain test} in the way the real loop uses the results.
+  \item \textbf{Pick the narrowest format that meets the accuracy target}, then change the RTL. Consider a power-of-two scale per matrix on the CPU, so that 16 bits can be used fully.
+  \item \textbf{Choose the tile size on speed and DSP budget only}, and keep the exact accumulator.
+\end{enumerate}
+
+\subsection*{Files in this folder}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\code{scripts/fxmodel.py} & bit-exact model of the data path for any Q$m$.$f$ \\
+\code{scripts/validate.py} & checks the model against \code{sim/run\_rtl\_fx.py} \\
+\code{scripts/experiments.py} & all experiments, writes \code{results.json} \\
+\code{scripts/make\_figures.py} & standalone PDF versions of the two figures, in \code{figures/} \\
+\end{tabularx}
+Run with Python 3 and NumPy: \code{python experiments.py}, then \code{python make\_figures.py}.
+
+\end{document}
